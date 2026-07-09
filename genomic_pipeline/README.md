@@ -96,6 +96,11 @@ bioRxiv.
 11. **`count_lifestyle.py`** — tallies Lifestyle counts per time period from
     the annotated network table → `lifestyle_counts.csv`.
 
+12. **`Network-Permutation-May.ipynb`** — exploratory downstream notebook that
+    uses the annotated vConTACT2 network and `.ntw` edge list to compare
+    observed time-period edge-pair proportions against 1,000 randomized
+    label-pair permutations.
+
 ## Requirements
 
 These are the exact versions used for the original run (recovered from the

@@ -10,7 +10,7 @@ This repository contains project code across `metagenomic_pipeline/` and
   and phage sequences, and collects downstream counts.
 - `genomic_pipeline/`: identifies complete viral genomes from assembled
   contigs, aggregates CheckV outputs, calls genes, clusters viral genomes, and
-  annotates network and lifestyle summaries.
+  annotates network, lifestyle, and downstream network permutation summaries.
 
 ## Citation
 
