@@ -1,0 +1,15 @@
+ind-CHN
+ind-DNK
+ind-ESP
+ind-USA
+pal-AUT
+pal-AWC
+pal-BMS
+pal-ZAF
+pal-ZAP
+pre-FJI
+pre-MDG
+pre-MEX
+pre-NPL
+pre-PER
+pre-TZA

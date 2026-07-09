@@ -1,0 +1,93 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the associated preprint."
+type: software
+title: "coprolites-genomic-pipeline"
+authors:
+  - family-names: Karatas
+    given-names: "Aydin Loid"
+  - family-names: Iter
+    given-names: Michael
+  - family-names: Kelman
+    given-names: Jacob
+  - family-names: Leitman
+    given-names: Madelaine
+  - family-names: Rand
+    given-names: Amit
+  - family-names: Shahwan
+    given-names: Natalia
+  - family-names: Bonver
+    given-names: Sarah
+  - family-names: Falta
+    given-names: "Natalie A."
+  - family-names: Fox
+    given-names: "Molly M."
+  - family-names: Fujimoto
+    given-names: Cali
+  - family-names: Gorham
+    given-names: Eleanor
+  - family-names: Jang
+    given-names: Yewon
+  - family-names: Khan
+    given-names: Meena
+  - family-names: Martin
+    given-names: Natalie
+  - family-names: Morris
+    given-names: Robert
+  - family-names: Patton
+    given-names: Bobbie
+  - family-names: Potter
+    given-names: Sofia
+  - family-names: Swope
+    given-names: Madeleine
+  - family-names: Tripathi
+    given-names: Isha
+  - family-names: Knowles
+    given-names: Ben
+preferred-citation:
+  type: article
+  title: "Transitions in human gut viral communities from ancient to industrialized societies"
+  doi: "10.1101/2025.09.16.676446"
+  url: "https://www.biorxiv.org/content/early/2025/09/16/2025.09.16.676446"
+  journal: bioRxiv
+  year: 2025
+  authors:
+    - family-names: Karatas
+      given-names: "Aydin Loid"
+    - family-names: Iter
+      given-names: Michael
+    - family-names: Kelman
+      given-names: Jacob
+    - family-names: Leitman
+      given-names: Madelaine
+    - family-names: Rand
+      given-names: Amit
+    - family-names: Shahwan
+      given-names: Natalia
+    - family-names: Bonver
+      given-names: Sarah
+    - family-names: Falta
+      given-names: "Natalie A."
+    - family-names: Fox
+      given-names: "Molly M."
+    - family-names: Fujimoto
+      given-names: Cali
+    - family-names: Gorham
+      given-names: Eleanor
+    - family-names: Jang
+      given-names: Yewon
+    - family-names: Khan
+      given-names: Meena
+    - family-names: Martin
+      given-names: Natalie
+    - family-names: Morris
+      given-names: Robert
+    - family-names: Patton
+      given-names: Bobbie
+    - family-names: Potter
+      given-names: Sofia
+    - family-names: Swope
+      given-names: Madeleine
+    - family-names: Tripathi
+      given-names: Isha
+    - family-names: Knowles
+      given-names: Ben

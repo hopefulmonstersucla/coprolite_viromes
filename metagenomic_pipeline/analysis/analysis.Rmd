@@ -1,0 +1,1002 @@
+---
+title: "Analysis of Viromes"
+author: "Aydin Karatas"
+output: html_document
+---
+
+## set up functions and working directory
+```{r setup, include=FALSE}
+base_dir <- "~/Documents/ucla/research/project_coprolite_viromes/analysis/"
+knitr::opts_chunk$set(root.dir = base_dir)
+
+# source functions from different directories
+library(tidyverse)
+source_files_from_dir <- function(directory) {
+  full_path <- file.path(base_dir, directory)
+  functions_list <- list.files(
+    path = full_path,
+    pattern = "*.R",
+    full.names = TRUE
+    )
+  sapply(functions_list, source)
+}
+source_files_from_dir("stats")
+source_files_from_dir("graphing")
+source_files_from_dir("misc")
+
+# define global variables
+set.seed(seed = 123)
+data_dir <- "~/Documents/ucla/research/project_coprolite_viromes_NOT_CODE/data/20251118"
+figs_dir <- "~/Documents/ucla/research/project_coprolite_viromes_NOT_CODE/figures"
+max_iter <- 1000
+subset_top <- 100
+# star_bounds <- list(list(0.025, 0.975), list(0.01, 0.99),
+#                     list(0.001, 0.999))
+star_bounds <- list(list(0.025, 0.975))
+```
+
+## lifestyle prediction 
+read in lifestyle prediction counts and bootstrap for central tendency
+```{r lifestyle boot}
+# read in lifestyle counts
+lifestyle_counts <- read.csv(
+  file = paste0(data_dir, "/lifestyle_counts.csv"),
+  header = TRUE,
+  row.names = 1
+  )
+lifestyle_counts <- lifestyle_counts %>% select(
+  -pal.AUT_2612, -pal.ENG_LG4560.69, -pal.BEL_SRS510175
+  )
+lifestyle_counts["total", ] <- colSums(lifestyle_counts)
+lifestyle_counts["temp_to_lyt", ] <- 
+  lifestyle_counts["temperate", ] / lifestyle_counts["virulent", ]
+lifestyle_counts["temp_to_lyt_+1", ] <- 
+  (lifestyle_counts["temperate", ] + 1) / (lifestyle_counts["virulent", ] + 1)
+lifestyle_counts["temp_perc", ] <-
+  lifestyle_counts["temperate", ] / lifestyle_counts["total", ]
+lifestyle_counts <- t(lifestyle_counts)
+lifestyle_counts <- lifestyle_counts[lifestyle_counts[, "total"] > 100, ]
+lifestyle_counts <- t(lifestyle_counts)
+lifestyle_counts_t <- as.data.frame(t(lifestyle_counts))
+lifestyle_counts_t$group <- sub("\\..*$", "", rownames(lifestyle_counts_t))
+lifestyle_counts_t$country <- sub("^[^.]+\\.([A-Za-z]{3}).*$", "\\1", rownames(lifestyle_counts_t))
+
+# bootstrap median ratio of temperate-to-lytic viruses
+lifestyle_boot_res <- get_row_median(
+  data = lifestyle_counts,
+  num_iter = max_iter, 
+  row_num = 5,
+  cats = c("ind", "pre", "pal")
+  )
+lifestyle_median_by_country <- get_row_median(
+  data = lifestyle_counts,
+  num_iter = max_iter, 
+  row_num = 5,
+  cats = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER"), 
+  bootstrap = FALSE
+  )
+lifestyle_median_by_country_sep_pal <- get_row_median(
+  data = lifestyle_counts,
+  num_iter = max_iter, 
+  row_num = 5,
+  cats = c("pal.AUT_2604", "pal.AUT_2610", "pal.AUT_2611", "pal.AWC_AW107", "pal.AWC_AW108", "pal.AWC_AW110A", "pal.BMS_UT30.3",
+           "pal.BMS_UT43.2", "pal.ZAF_SRS4491529", "pal.ZAP_Zape1", "pal.ZAP_Zape2", "pal.ZAP_Zape3" ,
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER"), 
+  bootstrap = FALSE
+  )
+lifestyle_boot_res_by_country <- get_row_median(
+  data = lifestyle_counts,
+  num_iter = max_iter, 
+  row_num = 5,
+  cats = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER"), 
+  bootstrap = TRUE
+  )
+pal_size <- nrow(lifestyle_counts_t %>% filter(group == "pal"))
+lifestyle_boot_res_downsample <- get_row_median(
+  data = lifestyle_counts,
+  num_iter = max_iter, 
+  row_num = 5,
+  cats = c("ind", "pre", "pal"),
+  max_resample = pal_size
+  )
+
+# plot violin plot of lifestyles by category
+lifestyle_voilin <- create_cat_voilins(
+  data = lifestyle_boot_res, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "lifestyle",
+  plot_dir = paste0(figs_dir, "/lifestyle"),
+  cats_order = c("pal", "pre", "ind")
+  )
+lifestyle_voilin[[1]]
+lifestyle_voilin[[2]]
+lifestyle_voilin_by_country <- create_cat_voilins(
+  data = lifestyle_boot_res_by_country, 
+  ci_offset = 0.3,
+  file_name = "lifestyle_by_country",
+  plot_dir = paste0(figs_dir, "/lifestyle"),
+  cats_order = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+                 "FJI", "MDG", "MEX", "NPL", "PER", "TZA",
+                 "CHN", "DNK", "ESP", "USA")
+  )
+lifestyle_voilin_by_country[[1]]
+lifestyle_voilin_by_country[[2]]
+lifestyle_voilin_downsampled <- create_cat_voilins(
+  data = lifestyle_boot_res_downsample, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "lifestyle_downsampled",
+  plot_dir = paste0(figs_dir, "/lifestyle"),
+  cats_order = c("pal", "pre", "ind")
+  )
+lifestyle_voilin_downsampled[[1]]
+lifestyle_voilin_downsampled[[2]]
+
+# print stats testing of lifestyles preferences between categories
+lifestyle <- melt(lifestyle_boot_res)
+kruskal.test(lifestyle$value, lifestyle$Var2)
+lifestyle_by_country <- melt(lifestyle_boot_res_by_country)
+kruskal.test(lifestyle_by_country$value, lifestyle_by_country$Var2)
+lifestyle_downsampled <- melt(lifestyle_boot_res_downsample)
+kruskal.test(lifestyle_downsampled$value, lifestyle_downsampled$Var2)
+```
+
+plot individual paleo samples dots and boostrapped pre and ind violins for
+their respective groups
+```{r supplemetary lifestyle plot}
+# 1) boot_wide: data.frame / matrix of bootstrap draws (rows=iterations, cols=groups)
+#    colnames(boot_wide) include e.g. FJI, MDG, ...
+# 2) raw_df: individual (non-bootstrapped) values for dot-only groups
+#    must have columns: cat, value  (cat in AUT/AWC/BMS/ZAF/ZAP)
+
+# define data for this plot
+boot_wide <- lifestyle_boot_res_by_country
+raw_df <- lifestyle_counts_t[, c("country", "temp_to_lyt")]
+colnames(raw_df) <- c("cat", "value")
+violin_cats <- c("FJI","MDG","MEX","NPL","PER","TZA","CHN","DNK","ESP","USA")
+dot_cats    <- c("AUT","AWC","BMS","ZAF","ZAP")
+
+cats_order <- c("AUT","AWC","BMS","ZAF","ZAP","FJI","MDG","MEX","NPL","PER","TZA","CHN","DNK","ESP","USA")
+
+# long format data
+boot_long <- melt(as.data.frame(boot_wide)) %>%
+  setNames(c("cat", "value")) %>%
+  mutate(
+    value = as.numeric(value),
+    source = "boot"
+  ) %>%
+  filter(cat %in% violin_cats)
+
+raw_long <- raw_df %>%
+  transmute(
+    cat = as.character(cat),
+    value = as.numeric(value),
+    source = "raw"
+  ) %>%
+  filter(cat %in% dot_cats)
+
+plot_df <- bind_rows(boot_long, raw_long) %>%
+  mutate(cat = factor(cat, levels = cats_order))
+
+# 95% CI (only for boot group)
+ci_data <- plot_df %>%
+  filter(source == "boot") %>%
+  group_by(cat) %>%
+  summarise(
+    median_value = median(value, na.rm = TRUE),
+    ymin = quantile(value, 0.025, na.rm = TRUE),
+    ymax = quantile(value, 0.975, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    x_pos = as.numeric(cat),
+    # choose a single offset (or make a vector if you want per-cat offsets)
+    x_lab_pos = x_pos + 0.15
+  )
+
+first_mid    <- (ci_data$ymin[1] + ci_data$ymax[1]) / 2
+first_x_text <- ci_data$x_lab_pos[1] + 0.1
+
+# colors (match aes. of create_cat_violins)
+grey_border <- brewer.pal(9, "Greys")[8]
+grey_fill   <- brewer.pal(9, "Greys")[2]
+ci_color    <- brewer.pal(11, "RdBu")[10]
+
+
+# plot
+p <- ggplot(plot_df, aes(x = cat)) +
+  # raw dots ONLY for dot groups
+  geom_point(
+    data = subset(plot_df, source == "raw"),
+    aes(y = value), pch = 21, fill = grey_fill, 
+    position = position_jitter(width = 0.15, height = 0),
+    size = 5.5, alpha = 0.9,
+    color = ci_color, stroke = 1
+  ) +
+  # violins ONLY for boot groups
+  geom_violin(
+    data = subset(plot_df, source == "boot"),
+    aes(y = value, fill = cat), 
+    color = grey_border, linewidth = 1, trim = TRUE, width = 1
+  ) +
+  # consistent fill (grey) for violins
+  scale_fill_manual(values = rep(grey_fill, length(cats_order)), guide = "none") +
+  # median diamond for EVERY column (boot columns: median of boot draws; dot columns: median of raw values)
+  stat_summary(
+    aes(y = value),
+    fun = median, geom = "point",
+    fill = grey_border, color = grey_fill, stroke = 1,
+    pch = 23, size = 5.5
+  ) +
+  # CI segments ONLY for boot/violin groups
+  geom_segment(
+    data = ci_data,
+    aes(x = x_lab_pos, xend = x_lab_pos, y = ymin, yend = ymax),
+    inherit.aes = FALSE, linewidth = 2, color = ci_color
+  ) +
+  # annotate(
+  #   "text", x = first_x_text, y = first_mid,
+  #   label = "95% CI", angle = -90, size = 8, color = ci_color
+  # ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 5, 20, 20, "points"),
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    axis.text.y  = element_text(size = 14, color = "black", face = "bold", hjust = -0.5),
+    axis.text.x  = element_text(size = 12, color = "black", face = "bold", angle = 45, hjust = 1),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank(),
+    axis.ticks.y = element_line(linewidth = 2, color = "black"),
+    panel.border = element_rect(color = "black", size = 2, fill = NA)
+  )
+
+p
+
+ggsave(
+  file.path(paste0(figs_dir, "/lifestyle"), "lifestyle_by_country_pal_dots.svg"), p, 
+  height = 7, width = 9
+  )
+```
+
+## metabolic profile analysis
+First, using the raw counts data, perform a functional diversity assessment of
+the 3 sample categories.
+```{r metabolic gene analysis: read data}
+# read in raw counts data
+vir_ec_counts <- read.csv(
+  file = paste0(data_dir, "/bac_on_phage_ec_counts.csv"),
+  header = TRUE,
+  row.names = 1
+  ) 
+vir_ec_counts <- vir_ec_counts %>% select(
+  -pal.ENG_LG4560.69_annotation_bac, -pal.AUT_2612_annotation_bac
+  )
+```
+
+```{r metabolic gene analysis: diversity}
+# perform diversity assessment of counts
+diversity_data <- get_diversity_indeces(
+  data = t(vir_ec_counts),
+  div_index = "shannon",
+  num_iter = max_iter
+)
+
+# general plot of raw diversity numbers
+diversity_plot <- create_diversity_plots(
+  data = diversity_data[[1]],
+  div_index = "Shannon", 
+  file_name = "shannon_raw",
+  plot_dir = paste0(figs_dir, "/diversity")
+  )
+diversity_plot
+
+# plot of boostrapped medians
+diversity_violin <- create_cat_voilins(
+  data = diversity_data[[2]], 
+  ci_offset = c(0.2, 0.55, 0.55),
+  file_name = "shannon_medians",
+  plot_dir = paste0(figs_dir, "/diversity"), 
+  cats_order = c("pal", "pre", "ind"))
+diversity_violin[[1]]
+diversity_violin[[2]]
+```
+
+## virulence factors analysis
+adjust meta data and reference data to vfdb for the rest of analysis
+```{r vfdb alignment: format reference}
+# read vf reference
+vf_meta_data <- read.csv(
+  file = paste0(data_dir, "/../other/VFs.csv"),
+  header = TRUE)
+vf_reference <- vf_meta_data
+colnames(vf_reference) <- vf_reference[1, ]
+vf_reference <- vf_reference[-1, c("VFID", "VFCID", "VF_Name", "VFcategory")]
+```
+
+```{r vfdb alignment: build counts from all hits}
+# read in all vf hits and build unique dominant-hit counts
+all_vf_hits <- read.csv(
+  file = paste0(data_dir, "/../all_vf_hits.csv"),
+  header = TRUE
+  )
+
+all_vf_hits <- all_vf_hits %>%
+  mutate(
+    full_seq_evalue = as.numeric(full_seq_evalue),
+    full_seq_score = as.numeric(full_seq_score),
+    sample = paste(category, paste(origin, sample_id, sep = "_"), sep = ".")
+  ) %>%
+  filter(
+      description != "hypothetical protein",
+      full_seq_evalue <= 1e-10,
+      full_seq_score >= 25,
+      full_seq_score >= 10 * full_seq_bias
+  ) %>%
+  arrange(sample, target_name, full_seq_evalue, desc(full_seq_score)) %>%
+  group_by(sample, target_name) %>%
+  slice(1) %>%
+  ungroup()
+
+vf_counts <- all_vf_hits %>%
+  count(query_name, sample) %>%
+  pivot_wider(
+    names_from = sample,
+    values_from = n,
+    values_fill = 0
+  ) %>%
+  rename(VFID = query_name)
+
+all_samples <- colnames(vir_ec_counts) %>%
+  str_remove("_annotation_bac$")
+missing_samples <- setdiff(all_samples, colnames(vf_counts))
+
+for (sample_name in missing_samples) {
+  vf_counts[[sample_name]] <- 0
+}
+
+vf_counts <- vf_reference %>%
+  select(VFID) %>%
+  left_join(vf_counts, by = "VFID")
+vf_counts[is.na(vf_counts)] <- 0
+
+vf_counts <- vf_counts %>%
+  select(VFID, all_of(all_samples)) %>%
+  column_to_rownames("VFID")
+```
+
+determine the number of orfs labeled as vfs per sample
+```{r vfdb alignment: prevalence in hit count}
+# format vf protein counts
+total_prot_counts <- vir_ec_counts %>%
+  summarise(across(everything(), sum)) %>%  # sum down rows
+  pivot_longer(everything(), names_to = "sample", values_to = "total") %>%
+  mutate(sample = str_remove(sample, "_annotation_bac$")) %>%
+  filter(total > 5)
+# vf_counts_tmp <- vf_counts %>% select(-pal.ZAF_SRS4491529, -pal.ZAF_SRS4491531)
+vf_totals <- vf_counts %>%
+  summarise(across(everything(), sum)) %>%
+  pivot_longer(everything(), names_to = "sample", values_to = "vfdb_count")
+vf_prot_counts <- total_prot_counts %>%
+  left_join(vf_totals, by = "sample") %>%
+  mutate(proportion = vfdb_count / total)
+vf_prot_counts[is.na(vf_prot_counts)] <- 0
+vf_prot_counts <- vf_prot_counts %>%
+  select(sample, vfdb_count, total, proportion) %>%
+  pivot_longer(-sample, names_to = "metric", values_to = "value") %>%
+  pivot_wider(names_from = sample, values_from = value)
+vf_prot_counts_t <- as.data.frame(t(vf_prot_counts))
+vf_prot_counts_t$group <- sub("\\..*$", "", rownames(vf_prot_counts_t))
+vf_prot_counts_t$country <- sub("^[^.]+\\.([A-Za-z]{3}).*$", "\\1", rownames(vf_prot_counts_t))
+colnames(vf_prot_counts_t) <- c(vf_prot_counts_t[1, ][1:3], "group", "country")
+vf_prot_counts_t <- vf_prot_counts_t[-1, ]
+vf_prot_counts_t$vfdb_count <- as.numeric(vf_prot_counts_t$vfdb_count)
+vf_prot_counts_t$total <- as.numeric(vf_prot_counts_t$total)
+vf_prot_counts_t$proportion <- as.numeric(vf_prot_counts_t$proportion)
+
+# bootstrap median perc of vfdb genes
+vf_prot_boot_res <- get_row_median(
+  data = vf_prot_counts,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("ind", "pre", "pal")
+  )
+vf_prot_boot_res_by_country <- get_row_median(
+  data = vf_prot_counts,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER")
+  )
+pal_size_vf_prot <- nrow(vf_prot_counts_t %>% filter(group == "pal"))
+pal_size_vf_prot_boot_res_downsample <- get_row_median(
+  data = vf_prot_counts,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("ind", "pre", "pal"),
+  max_resample = pal_size_vf_prot
+  )
+
+# plot violin plot of vf perc by category
+vf_prot_voilin <- create_cat_voilins(
+  data = vf_prot_boot_res, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_perc",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("pal", "pre", "ind")
+  )
+vf_prot_voilin[[1]]
+vf_prot_voilin[[2]]
+vf_prot_voilin_by_country <- create_cat_voilins(
+  data = vf_prot_boot_res_by_country, 
+  ci_offset = 0.3,
+  file_name = "vf_perc_by_pop",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+                 "FJI", "MDG", "MEX", "NPL", "PER", "TZA",
+                 "CHN", "DNK", "ESP", "USA")
+  )
+vf_prot_voilin_by_country[[1]]
+vf_prot_voilin_by_country[[2]]
+vf_prot_voilin_downsampled <- create_cat_voilins(
+  data = pal_size_vf_prot_boot_res_downsample, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_perc_downsampled",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("pal", "pre", "ind")
+  )
+vf_prot_voilin_downsampled[[1]]
+vf_prot_voilin_downsampled[[2]]
+
+# print stats testing of lifestyles preferences between categories
+vf_prot <- melt(vf_prot_boot_res)
+kruskal.test(vf_prot$value, vf_prot$Var2)
+vf_prot_by_country <- melt(vf_prot_boot_res_by_country)
+kruskal.test(vf_prot_by_country$value, vf_prot_by_country$Var2)
+vf_prot_downsampled <- melt(pal_size_vf_prot_boot_res_downsample)
+kruskal.test(vf_prot_downsampled$value, vf_prot_downsampled$Var2)
+```
+
+determine how dense the presence of vfs are on phage contigs
+```{r vfdb alignment: prevalence}
+# read in vf counts data
+vf_contig_hits <- read.csv(
+  file = paste0(data_dir, "/vf_alignment_contig_hits.csv"),
+  header = TRUE,
+  row.names = 1)
+vf_contig_hits <- vf_contig_hits %>% select(
+  -pal.ENG_LG4560.69, -pal.BEL_SRS510175
+  )
+vf_contig_hits["perc", ] <-
+  vf_contig_hits["unique_cover", ] / vf_contig_hits["total_length", ]
+
+# bootstrap median ratio of vf coverage to total contig lengths
+vf_aln_boot_res <- get_row_median(
+  data = vf_contig_hits,
+  num_iter = max_iter,
+  row_num = 3,
+  cats = c("pal", "pre", "ind")
+  )
+vf_aln_boot_res_by_country <- get_row_median(
+  data = vf_contig_hits,
+  num_iter = max_iter,
+  row_num = 3,
+  cats = c("AUT", "AWC", "BEL", "BMS", "ZAP", "ZAF",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER")
+  )
+pal_size_vf_prot <- nrow(vf_prot_counts_t %>% filter(group == "pal"))
+pal_size_vf_aln_boot_res_downsample <- get_row_median(
+  data = vf_contig_hits,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("ind", "pre", "pal"),
+  max_resample = pal_size_vf_prot
+  )
+
+# plot violin plot of coverage by category
+vf_aln_voilin <- create_cat_voilins(
+  data = vf_aln_boot_res,
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_aln",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("pal", "pre", "ind"))
+vf_aln_voilin[[1]]
+vf_aln_voilin[[2]]
+vf_aln_voilin_by_country <- create_cat_voilins(
+  data = vf_aln_boot_res_by_country,
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_aln_by_pop",
+  plot_dir = paste0(figs_dir, "/vf"), 
+  cats_order = c("AUT", "AWC", "BMS", "ZAP", "ZAF",
+                 "FJI", "MDG", "MEX", "NPL", "PER", "TZA",
+                 "CHN", "DNK", "ESP", "USA"))
+vf_aln_voilin_by_country[[1]]
+vf_aln_voilin_by_country[[2]]
+vf_aln_voilin_downsampled <- create_cat_voilins(
+  data = pal_size_vf_aln_boot_res_downsample, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_aln_downsampled",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("pal", "pre", "ind")
+  )
+vf_aln_voilin_downsampled[[1]]
+vf_aln_voilin_downsampled[[2]]
+
+# print stats testing of coverage between categories
+vf_aln <- melt(vf_aln_boot_res)
+kruskal.test(vf_aln$value, vf_aln$Var2)
+vf_aln_by_country <- melt(vf_aln_boot_res)
+kruskal.test(vf_aln_by_country$value, vf_aln_by_country$Var2)
+vf_aln_downsampled <- melt(pal_size_vf_aln_boot_res_downsample)
+kruskal.test(vf_aln_downsampled$value, vf_aln_downsampled$Var2)
+```
+
+```{r read in vfdb hits on network genomes}
+# read in all contig hits
+all_contigs <- read.table(
+  paste0(data_dir, "/../proteins_all_ids.txt"),
+  header = FALSE
+  ) 
+all_contigs <- all_contigs %>% 
+  separate(V1, into = c("ori", "id", "contig"), sep = "_", extra = "merge") %>% 
+  unite(sample, ori, id, sep = "_") %>%
+  mutate(sample = str_replace(sample, "-", "."))
+all_contigs <- all_contigs %>%
+  separate(contig, into = c("contig_id", "orf_id"), sep = "_(?=[^_]+$)")
+
+# read in best contigs
+best_contigs <- read.table(
+  paste0(data_dir, "/../proteins_best_ids.txt"),
+  header = FALSE
+  )
+best_contigs <- best_contigs %>%
+  separate(V1, into = c("ori", "id", "contig"), sep = "_", extra = "merge") %>%
+  unite(sample, ori, id, sep = "_") %>%
+  mutate(sample = str_replace(sample, "-", ".")) %>%
+  rename(contig_id = contig)
+
+# save count of best-contig proteins from all proteins
+usable_proteins <- all_contigs %>%
+  semi_join(best_contigs,
+            by = c("sample" = "sample",
+                   "contig_id" = "contig_id"))
+all_contig_counts <- usable_proteins %>%
+  count(sample, name = "total")
+
+# read in formatted hmmsearch hits
+hits <- read.csv(
+  paste0(data_dir, "/../proteins_all_hits_formatted.csv"),
+  header = TRUE
+  ) %>%
+  mutate(
+    full_seq_evalue = as.numeric(full_seq_evalue),
+    full_seq_score = as.numeric(full_seq_score),
+    full_seq_bias = as.numeric(full_seq_bias)
+  ) %>%
+  filter(
+    full_seq_evalue <= 1e-10,
+    full_seq_score >= 25,
+    full_seq_score >= 10 * full_seq_bias
+  ) %>%
+  semi_join(best_contigs,
+            by = c("sample" = "sample",
+                   "contig_id" = "contig_id")) %>%
+  arrange(sample, contig_id, orf_id, full_seq_evalue, desc(full_seq_score)) %>%
+  group_by(sample, contig_id, orf_id) %>%
+  slice(1) %>%
+  ungroup()
+
+hit_counts <- hits %>%
+  count(query_name, sample) %>%
+  pivot_wider(
+    names_from = sample,
+    values_from = n,
+    values_fill = 0
+  ) %>%
+  rename(VF_hit = query_name) %>%
+  column_to_rownames("VF_hit")
+
+# format counts dataframe for analysis (same formatting as above)
+hit_totals <- hit_counts %>%
+  summarise(across(everything(), sum)) %>%
+  pivot_longer(everything(), names_to = "sample", values_to = "vfdb_count")
+vf_hit_counts <- all_contig_counts %>%
+  left_join(hit_totals, by = "sample") %>%
+  mutate(proportion = vfdb_count / total)
+vf_hit_counts[is.na(vf_hit_counts)] <- 0
+vf_hit_counts <- vf_hit_counts %>%
+  select(sample, vfdb_count, total, proportion) %>%
+  pivot_longer(-sample, names_to = "metric", values_to = "value") %>%
+  pivot_wider(names_from = sample, values_from = value)
+vf_hit_counts_t <- as.data.frame(t(vf_hit_counts))
+vf_hit_counts_t$group <- sub("\\..*$", "", rownames(vf_hit_counts_t))
+vf_hit_counts_t$country <- sub("^[^.]+\\.([A-Za-z]{3}).*$", "\\1", rownames(vf_hit_counts_t))
+```
+
+```{r analyze in vfdb hits on network genomes}
+# bootstrap median perc of vfdb genes
+vf_hit_boot_res <- get_row_median(
+  data = vf_hit_counts,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("ind", "pre", "pal")
+  )
+vf_hit_boot_res_by_country <- get_row_median(
+  data = vf_hit_counts,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER")
+  )
+pal_size_vf_hit <- nrow(vf_hit_counts_t %>% filter(group == "pal"))
+pal_size_vf_hit_boot_res_downsample <- get_row_median(
+  data = vf_hit_counts,
+  num_iter = max_iter, 
+  row_num = 3,
+  cats = c("ind", "pre", "pal"),
+  max_resample = pal_size_vf_hit
+  )
+
+# plot violin plot of vf perc by category
+vf_hit_voilin <- create_cat_voilins(
+  data = vf_hit_boot_res, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_perc_netGen",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("pal", "pre", "ind")
+  )
+vf_hit_voilin[[1]]
+vf_hit_voilin[[2]]
+vf_hit_voilin_by_country <- create_cat_voilins(
+  data = vf_hit_boot_res_by_country, 
+  ci_offset = 0.3,
+  file_name = "vf_perc_by_pop_netGen",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+                 "FJI", "MDG", "MEX", "NPL", "PER", "TZA",
+                 "CHN", "DNK", "ESP", "USA")
+  )
+vf_hit_voilin_by_country[[1]]
+vf_hit_voilin_by_country[[2]]
+vf_hit_voilin_downsampled <- create_cat_voilins(
+  data = pal_size_vf_hit_boot_res_downsample, 
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "vf_perc_downsampled_netGen",
+  plot_dir = paste0(figs_dir, "/vf"),
+  cats_order = c("pal", "pre", "ind")
+  )
+vf_hit_voilin_downsampled[[1]]
+vf_hit_voilin_downsampled[[2]]
+
+# print stats testing of lifestyles preferences between categories
+vf_hit <- melt(vf_hit_boot_res)
+kruskal.test(vf_hit$value, vf_hit$Var2)
+vf_hit_by_country <- melt(vf_hit_boot_res_by_country)
+kruskal.test(vf_hit_by_country$value, vf_hit_by_country$Var2)
+vf_hit_downsampled <- melt(pal_size_vf_hit_boot_res_downsample)
+kruskal.test(vf_hit_downsampled$value, vf_hit_downsampled$Var2)
+```
+
+determine which genes are most differential represented
+```{r vfdb alignment: differential representation}
+# normalize
+vf_norm <- normalize_data(vf_counts)
+vf_t_norm <- t(vf_norm)
+vf_t_scale <- scale(vf_t_norm)
+
+# get differential represented genes and combine with vf categories
+vf_diff_repres <- get_diff_repres_cols(data = vf_t_norm)
+vf_diff_repres <- cbind(rownames(vf_diff_repres), vf_diff_repres)
+colnames(vf_diff_repres) <- c("VFID", colnames(vf_diff_repres)[-1])
+vf_diff_repres <- merge(x = vf_diff_repres, y = vf_reference, by = "VFID")
+vf_diff_repres$kruskal_p <- as.numeric(vf_diff_repres$kruskal_p)
+vf_diff_repres$ind_vs_pre_p <- as.numeric(vf_diff_repres$ind_vs_pre_p)
+vf_diff_repres$ind_vs_pal_p <- as.numeric(vf_diff_repres$ind_vs_pal_p)
+vf_diff_repres$pre_vs_pal_p <- as.numeric(vf_diff_repres$pre_vs_pal_p)
+vf_diff_repres <- vf_diff_repres[order(vf_diff_repres[, "kruskal_p"]), ]
+
+# find most represented vfc
+vfc_freq <- table(vf_diff_repres[, "VFCID"])
+vfc_freq <- as.data.frame(vfc_freq)
+vfc_freq <- merge(vfc_freq, unique(vf_meta_data[-1, c(5,6)]),
+                  by.x = "Var1", by.y = "X.3")
+vfc_freq <- vfc_freq[rev(order(vfc_freq$Freq)), ]
+vfc_freq
+
+vfc_sig_freq <- table(vf_diff_repres[vf_diff_repres$kruskal_p <= 0.05, "VFCID"])
+vfc_sig_freq <- as.data.frame(vfc_sig_freq)
+vfc_sig_freq <- merge(vfc_sig_freq, unique(vf_meta_data[-1, c(5,6)]),
+                      by.x = "Var1", by.y = "X.3")
+vfc_sig_freq <- vfc_sig_freq[rev(order(vfc_sig_freq$Freq)), ]
+vfc_sig_freq
+
+vfc_subset_freq <- table(vf_diff_repres[1:subset_top, "VFCID"])
+vfc_subset_freq <- as.data.frame(vfc_subset_freq)
+vfc_subset_freq <- merge(vfc_subset_freq, unique(vf_meta_data[-1, c(5,6)]), 
+                         by.x = "Var1", by.y = "X.3")
+vfc_subset_freq <- vfc_subset_freq[rev(order(vfc_subset_freq$Freq)), ]
+vfc_subset_freq
+
+
+# determine the number of vfc to use in heatmap with jenk's breaks
+library(BAMMtools)
+vfc_break <- getJenksBreaks(var = vfc_subset_freq$Freq, k = 4)[[2]]
+vfc_colors <- which(vfc_subset_freq$Freq == vfc_break)[1]
+```
+
+## sourcetracker
+```{r plot source tracker results}
+mixing_props <- read.table(
+  file = paste0(data_dir, "/sourcetracker_output/mixing_proportions.txt"),
+  header = 1, sep = "\t")
+mixing_sds <- read.table(
+  file = paste0(data_dir, "/sourcetracker_output/mixing_proportions_stds.txt"),
+  header = 1, sep = "\t")
+mixing_props
+mixing_sds
+```
+
+```{r plot mixing proportions from sourcetracker}
+# format SourceTracker output
+source.tracker.fig.dir <- paste0(figs_dir, "/sourcetracker")
+dir.create(source.tracker.fig.dir, recursive = TRUE, showWarnings = FALSE)
+
+get.sample.label <- function(sample.id) {
+  sub("^([^_]+)_([^_]+).*", "\\1_\\2", sample.id)
+}
+
+props.long <- mixing_props %>%
+  mutate(sample = get.sample.label(SampleID)) %>%
+  pivot_longer(
+    cols = -c(SampleID, sample),
+    names_to = "source",
+    values_to = "prop"
+  )
+
+sds.long <- mixing_sds %>%
+  mutate(sample = get.sample.label(SampleID)) %>%
+  pivot_longer(
+    cols = -c(SampleID, sample),
+    names_to = "source",
+    values_to = "sd"
+  )
+
+# combine proportions and standard deviations
+source.levels <- c("Industrial", "NonIndustrial", "Soil", "Unknown")
+source.labels <- c("Industrial", "Non-industrial", "Soil", "Unknown")
+source.colors <- RColorBrewer::brewer.pal(9, "Greys")[c(8, 6, 4, 2)]
+
+mixing.df <- props.long %>%
+  inner_join(sds.long, by = c("SampleID", "sample", "source")) %>%
+  mutate(
+    source = factor(source, levels = source.levels),
+    sample = factor(sample, levels = unique(sample)),
+    ymin = pmax(0, prop - sd),
+    ymax = pmin(1, prop + sd)
+  )
+
+# plot proportions with standard deviations
+dodge.width <- 0.8
+mixing.prop.plot <- ggplot(
+  mixing.df,
+  aes(x = sample, y = prop, fill = source)
+) +
+  geom_col(
+    color = "black",
+    position = position_dodge(width = dodge.width),
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(ymin = ymin, ymax = ymax),
+    position = position_dodge(width = dodge.width),
+    width = 0.3,
+    linewidth = 0.5
+  ) +
+  scale_fill_manual(labels = source.labels, values = source.colors) +
+  scale_y_continuous(
+    limits = c(0, 1),
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  labs(
+    title = "SourceTracker Mixing Proportions",
+    x = NULL,
+    y = "Mixing proportion",
+    fill = "Source"
+  ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 30, 30, 20, "points"),
+    axis.title.y = element_text(size = 18, face = "bold",
+                                margin = margin(r = 20)),
+    axis.text.x = element_text(angle = -30, hjust = 0, size = 12),
+    axis.text.y = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(size = 16),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+print(mixing.prop.plot)
+
+ggsave(
+  filename = paste0(source.tracker.fig.dir, "/mixing_proportions.svg"),
+  plot = mixing.prop.plot,
+  height = 8,
+  width = 14
+)
+
+# plot proportions on a log10 y axis
+min.nonzero.prop <- min(mixing.df$prop[mixing.df$prop > 0], na.rm = TRUE)
+log.floor <- min.nonzero.prop / 2
+
+mixing.log.df <- mixing.df %>%
+  mutate(
+    prop.log = pmax(prop, log.floor),
+    ymin.log = pmax(ymin, log.floor),
+    ymax.log = pmax(ymax, log.floor)
+  )
+
+mixing.log.plot <- ggplot(
+  mixing.log.df,
+  aes(x = sample, fill = source)
+) +
+  geom_col(
+    aes(y = prop.log),
+    color = "black",
+    position = position_dodge(width = dodge.width),
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(ymin = ymin.log, ymax = ymax.log),
+    position = position_dodge(width = dodge.width),
+    width = 0.3,
+    linewidth = 0.5
+  ) +
+  scale_fill_manual(labels = source.labels, values = source.colors) +
+  scale_y_log10(
+    limits = c(1e-5, 1),
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  labs(
+    title = "SourceTracker Mixing Proportions",
+    subtitle = paste0("Log10 y axis; zeros shown at ", signif(log.floor, 2)),
+    x = NULL,
+    y = "Mixing proportion",
+    fill = "Source"
+  ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 30, 30, 20, "points"),
+    axis.title.y = element_text(size = 18, face = "bold",
+                                margin = margin(r = 20)),
+    axis.text.x = element_text(angle = -30, hjust = 0, size = 12),
+    axis.text.y = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(size = 16),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+print(mixing.log.plot)
+
+ggsave(
+  filename = paste0(source.tracker.fig.dir, "/mixing_proportions_log10.svg"),
+  plot = mixing.log.plot,
+  height = 8,
+  width = 14
+)
+
+# plot SourceTracker log ratios
+source.ratio.df <- mixing.df %>%
+  select(sample, source, prop) %>%
+  pivot_wider(names_from = source, values_from = prop) %>%
+  mutate(
+    soil.prop = pmax(Soil, log.floor),
+    human.prop = pmax(Industrial + NonIndustrial, log.floor),
+    industrial.prop = pmax(Industrial, log.floor),
+    nonindustrial.prop = pmax(NonIndustrial, log.floor),
+    human.vs.soil = log10(human.prop / soil.prop),
+    nonindustrial.vs.industrial = log10(
+      nonindustrial.prop / industrial.prop
+    )
+  ) %>%
+  select(sample, human.vs.soil, nonindustrial.vs.industrial) %>%
+  pivot_longer(
+    cols = c(human.vs.soil, nonindustrial.vs.industrial),
+    names_to = "ratio",
+    values_to = "log10.fold.change"
+  ) %>%
+  mutate(
+    ratio = factor(
+      ratio,
+      levels = c("human.vs.soil", "nonindustrial.vs.industrial"),
+      labels = c(
+        "Modern / Soil",
+        "Non-industrial / Industrial"
+      )
+    )
+  )
+
+source.ratio.colors <- RColorBrewer::brewer.pal(9, "Greys")[c(8, 5)]
+
+source.ratio.plot <- ggplot(
+  source.ratio.df,
+  aes(x = sample, y = log10.fold.change, fill = ratio)
+) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.7) +
+  geom_col(
+    color = "black",
+    position = position_dodge(width = dodge.width),
+    width = 0.7
+  ) +
+  scale_fill_manual(values = source.ratio.colors) +
+  labs(
+    title = "SourceTracker Log Ratios",
+    subtitle = paste0("Values above zero indicate numerator > denominator; ",
+                      "zeros shown at ", signif(log.floor, 2)),
+    x = NULL,
+    y = "log10 ratio",
+    fill = "Ratio"
+  ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 30, 30, 20, "points"),
+    axis.title.y = element_text(size = 18, face = "bold",
+                                margin = margin(r = 20)),
+    axis.text.x = element_text(angle = -30, hjust = 0, size = 12),
+    axis.text.y = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(size = 16),
+    legend.spacing.x = unit(0.6, "cm"),
+    legend.key.width = unit(1.3, "cm"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+print(source.ratio.plot)
+
+ggsave(
+  filename = paste0(source.tracker.fig.dir, "/sourcetracker_log10_ratios.svg"),
+  plot = source.ratio.plot,
+  height = 8,
+  width = 14
+)
+
+source.ratio.summary <- source.ratio.df %>%
+  mutate(
+    ratio = case_when(
+      ratio == "Modern / Soil" ~ "modern_vs_soil_log10",
+      ratio == "Non-industrial / Industrial" ~
+        "nonindustrial_vs_industrial_log10"
+    )
+  ) %>%
+  select(sample, ratio, log10.fold.change) %>%
+  pivot_wider(
+    names_from = ratio,
+    values_from = log10.fold.change
+  ) %>%
+  mutate(
+    sample = factor(sample, levels = unique(source.ratio.df$sample))
+  )
+
+source.ratio.summary
+
+readr::write_tsv(
+  source.ratio.summary,
+  file = paste0(source.tracker.fig.dir, "/source_ratio_summary.tsv")
+)
+```

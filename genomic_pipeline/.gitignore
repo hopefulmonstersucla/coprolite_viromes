@@ -1,0 +1,18 @@
+# sequence / tabular data and pipeline outputs (not source)
+*.fa
+*.fna
+*.faa
+*.fasta
+*.tsv
+*.csv
+*.gbk
+
+# logs
+*.out
+*.log
+logs/
+
+# published data, explicitly tracked despite the rules above
+!data/
+!data/*.tsv
+!data/*.fa.gz
