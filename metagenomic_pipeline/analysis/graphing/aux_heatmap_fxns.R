@@ -16,6 +16,6 @@ merge_and_retain_order <- function(x, y, by.x, by.y) {
   x <- add_row_order(x)
   merged_df <- merge(x, y, by.x = by.x, by.y = by.y)
   merged_df <- merged_df[order(merged_df$order), ]
-  merged_df$order <- NULL  # Remove the order column
+  merged_df$order <- NULL  # remove the order column
   return(merged_df)
 }

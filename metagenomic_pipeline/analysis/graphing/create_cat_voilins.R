@@ -1,8 +1,10 @@
 ###############################################################################
 #   Aydin Karatas
 #   Project Coprolite Viromes
-#   create_lifestyle_violin.R
+#   create_cat_voilins.R
 ###############################################################################
+
+
 library(ggplot2)
 library(reshape2)
 library(RColorBrewer)
@@ -11,9 +13,12 @@ library(svglite)
 
 
 # generate violin graph from temperate-to-virulent bootstrapping
-create_cat_voilins <- function(data, ci_offset, file_name, plot_dir, cats_order = NULL) {
+create_cat_voilins <- function(data, ci_offset, file_name, plot_dir,
+                               cats_order = NULL, plot.title = NULL,
+                               x.title = NULL, y.title = NULL,
+                               stable = FALSE) {
   # reshape
-  melted_data <- melt(data)
+  melted_data <- reshape2::melt(data)
   if (ncol(melted_data) == 3) {
     colnames(melted_data) <- c("point", "cat", "value")
   } else if (ncol(melted_data) == 2) {
@@ -29,7 +34,7 @@ create_cat_voilins <- function(data, ci_offset, file_name, plot_dir, cats_order 
   }
   melted_data$cat <- factor(melted_data$cat, levels = cats_order)
   
-  # 95% CI per category
+  # 95% confidence intervals per category
   ci_data <- as_tibble(melted_data) %>%
     group_by(cat) %>%
     summarise(
@@ -69,13 +74,13 @@ create_cat_voilins <- function(data, ci_offset, file_name, plot_dir, cats_order 
       aes(y = value), fun = median, geom = "point",
       fill = grey_border, color = grey_fill, stroke = 1, pch = 23, size = 5.5
     ) +
-    # CI segments (vectorized)
+    # confidence interval segments (vectorized)
     geom_segment(
       data = ci_data,
       aes(x = x_lab_pos, xend = x_lab_pos, y = ymin, yend = ymax),
       inherit.aes = FALSE, linewidth = 2, color = ci_color
     ) +
-    # Single "95% CI" label like your original
+    # single "95% CI" label like your original
     {
       if (nrow(ci_data) >= 1 & ncol(melted_data) == 3) {
         annotate(
@@ -84,23 +89,22 @@ create_cat_voilins <- function(data, ci_offset, file_name, plot_dir, cats_order 
         )
       } else NULL
     } +
+    labs(title = plot.title, x = x.title, y = y.title) +
     theme_bw() +
     theme(
       plot.margin = margin(20, 5, 20, 20, "points"),
-      axis.title.x = element_blank(),
-      axis.title.y = element_blank(),
       axis.text.y  = element_text(size = 14, color = "black", face = "bold", hjust = -0.5),
       panel.grid.major = element_blank(),
       panel.grid.minor = element_blank(),
       axis.ticks.x = element_blank(),
       axis.ticks.y = element_line(linewidth = 2, color = "black"),
-      panel.border = element_rect(color = "black", size = 2, fill = NA)
+      panel.border = element_rect(color = "black", linewidth = 2, fill = NA)
     )
   
-  # save (same helper as your original)
-  file_name <- append_time_to_filename(file_name)
+  # selected report outputs use a stable stem; legacy callers retain timestamps
+  if (!stable) file_name <- append_time_to_filename(file_name)
   ggsave(
-    filename = paste0(plot_dir, "/", file_name, ".svg"),
+    filename = figure.output.file(plot_dir, paste0(file_name, ".svg")),
     plot = violin, height = 7, width = 7
   )
   

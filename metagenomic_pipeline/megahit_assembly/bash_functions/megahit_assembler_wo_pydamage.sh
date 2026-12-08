@@ -1,8 +1,8 @@
 #!/bin/bash
 ###############################################################################
 #       Aydin Karatas
-#		Project Coprolite Viromes
-#		megahit_assembler_wo_pydamage.sh 
+#       Project Coprolite Viromes
+#       megahit_assembler_wo_pydamage.sh
 ###############################################################################
 
 

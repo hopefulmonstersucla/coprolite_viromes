@@ -1,8 +1,10 @@
 ###############################################################################
 #       Aydin Karatas
-#       Project Coporlite Viromes
+#       Project Coprolite Viromes
 #       read_gff.py
 ###############################################################################
+
+
 import typing
 import gzip
 from . import annotation as annot

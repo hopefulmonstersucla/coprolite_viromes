@@ -1,8 +1,8 @@
 #!/bin/bash
 ###############################################################################
 #       Aydin Karatas
-#		Project Coprolite Viromes
-#		align_w_db.sh 
+#       Project Coprolite Viromes
+#       align_w_db.sh
 ###############################################################################
 
 

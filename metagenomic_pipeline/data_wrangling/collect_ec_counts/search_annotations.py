@@ -1,8 +1,10 @@
 ###############################################################################
 #       Aydin Karatas
-#       Project Coporlite Viromes
+#       Project Coprolite Viromes
 #       search_annotations.py
 ###############################################################################
+
+
 import typing
 from . import annotation as annot
 

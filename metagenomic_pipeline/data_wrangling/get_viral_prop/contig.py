@@ -1,8 +1,10 @@
 ###############################################################################
 #       Aydin Karatas
-#       Project Coporlite Viromes
+#       Project Coprolite Viromes
 #       contig.py
 ###############################################################################
+
+
 from . import annotation as annot
 import typing
 

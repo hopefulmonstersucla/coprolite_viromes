@@ -1,8 +1,8 @@
 #!/bin/bash
 ###############################################################################
-#		Aydin Karatas
-#		Project Coprolite Viromes
-#		timestamp.sh 
+#       Aydin Karatas
+#       Project Coprolite Viromes
+#       timestamp.sh
 ###############################################################################
 
 

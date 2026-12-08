@@ -1,15 +1,26 @@
 #!/bin/bash
 ###############################################################################
-#     Aydin Karatas
-#     Project Coprolite Viromes
-#     run_step.sh 
+#       Aydin Karatas
+#       Project Coprolite Viromes
+#       run_step.sh
 ###############################################################################
-cd "$HOME/project_coprolite_viromes" || exit 1
+
+
+set -euo pipefail
+
+export VIROME_CODE_DIR="${VIROME_CODE_DIR:-$HOME/project_coprolite_viromes}"
+cd "$VIROME_CODE_DIR" || exit 1
 
 script=$1
 filename=$(basename "$script")
 
-if [[ $filename =~ ^[0-9]+_ ]]; then
+if [ "$filename" = "4_analyze_checkv_genomes.sh" ]; then
+    # complete CheckV genomes are processed once per trimming filter.
+    ./run_ori.sh -s "$script" -d 8 -c "${CORES:-8}" \
+        -p "$SCRATCH/project_coprolite_viromes" -o checkv-conservative
+    ./run_ori.sh -s "$script" -d 8 -c "${CORES:-8}" \
+        -p "$SCRATCH/project_coprolite_viromes" -o checkv-aggressive
+elif [[ $filename =~ ^[0-9]+_ ]]; then
     # run main pipeline step
     echo "Which sample group(s) do you want to run?"
     echo "  1) pal"
@@ -38,7 +49,7 @@ if [[ $filename =~ ^[0-9]+_ ]]; then
             ;;
         4)
             run_group pal pal-AUT pal-AWC pal-BEL pal-BMS pal-ENG pal-ZAF pal-ZAP
-            run_group ind ind ind-CHN ind-DNK ind-ESP ind-USA
+            run_group ind ind-CHN ind-DNK ind-ESP ind-USA
             run_group pre pre-FJI pre-MDG pre-MEX pre-NPL pre-PER pre-TZA
             ;;
         *)
@@ -47,6 +58,14 @@ if [[ $filename =~ ^[0-9]+_ ]]; then
             ;;
     esac
 
+elif [ "$filename" = "3a_get_alignment_counts.sh" ]; then
+    # stage 3a aggregates the full ORF pool: 16 GB per slot, 64 GB total.
+    ./run_ori.sh -s "$script" -d 16 -c 4 \
+        -p "$SCRATCH/project_coprolite_viromes" -o all
+elif [ "$filename" = "4a_get_checkv_genome_stats.sh" ]; then
+    # stage 4a runs serially: one CPU with 32 GB total memory.
+    ./run_ori.sh -s "$script" -d 32 -c 1 \
+        -p "$SCRATCH/project_coprolite_viromes" -o all
 elif [[ $filename =~ ^[0-9]+a_ ]]; then
     # run auxiliary script not specific to origin
     ./run_ori.sh -s "$script" -d 8 -c 4 -p "$SCRATCH/project_coprolite_viromes" -o all

@@ -6,8 +6,8 @@ This repository contains project code across `metagenomic_pipeline/` and
 ## Pipelines
 
 - `metagenomic_pipeline/`: reads in public human gut metagenomic data, performs
-  QC and host read removal, assembles contigs, identifies and annotates viral
-  and phage sequences, and collects downstream counts.
+  QC and host read removal, assembles and annotates phage contigs, and analyzes
+  VFDB hits and complete CheckV genomes.
 - `genomic_pipeline/`: identifies complete viral genomes from assembled
   contigs, aggregates CheckV outputs, calls genes, clusters viral genomes, and
   annotates network, lifestyle, and downstream network permutation summaries.

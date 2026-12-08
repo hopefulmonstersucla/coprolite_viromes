@@ -1,8 +1,10 @@
 ###############################################################################
 #       Aydin Karatas
-#       Project Coporlite Viromes
-#       identify_viral_contigs.py
+#       Project Coprolite Viromes
+#       identify_viral_phage_contigs.py
 ###############################################################################
+
+
 from sys import argv
 import viral_contig_search as vcs
 

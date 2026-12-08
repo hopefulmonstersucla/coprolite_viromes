@@ -1,8 +1,8 @@
 #!/bin/bash
 ###############################################################################
-#		Aydin Karatas
-#		Project Coprolite Viromes
-#		general_functions.sh 
+#       Aydin Karatas
+#       Project Coprolite Viromes
+#       check_args.sh
 ###############################################################################
 
 

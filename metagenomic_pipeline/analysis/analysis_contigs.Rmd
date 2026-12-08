@@ -1,0 +1,753 @@
+---
+title: "Analysis of Viromes"
+author: "Aydin Karatas"
+output: html_document
+---
+
+
+This report compares virome features among paleofecal/coprolite (`pal`),
+modern non-industrial (`pre`), and modern industrial (`ind`) samples. It
+summarizes phage lifestyle, virulence-factor signals,
+and SourceTracker-estimated source contributions. Unless stated otherwise,
+group summaries use bootstrap medians. BEL and ENG are excluded; their sample
+columns may already be absent from the input tables.
+
+## Analysis setup
+
+```{r setup, include=FALSE}
+BASE.DIR <- "~/Documents/ucla/research/project_coprolite_viromes/analysis/"
+knitr::opts_chunk$set(root.dir = BASE.DIR)
+
+library(tidyverse)
+library(progress)
+for (helper in c(
+  "misc/figure_output_paths.R",
+  "misc/validate_vf_pool.R",
+  "misc/normalize_checkv_lifestyle.R",
+  "misc/prepare_checkv_vf_categories.R",
+  "misc/prepare_vf_composition.R",
+  "misc/read_contig_vf_categories.R",
+  "stats/downsample_contig_vf.R",
+  "graphing/create_vf_composition.R",
+  "misc/export_vf_category_analysis.R",
+  "stats/get_row_median.R",
+  "graphing/create_cat_voilins.R"
+)) source(file.path(BASE.DIR, helper))
+
+# define the shared random seed, input/output directories, and bootstrap size.
+set.seed(seed = 123)
+data.dir <- "~/Documents/ucla/research/project_coprolite_viromes_NOT_CODE/data/20261019"
+figs.dir <- getOption(
+  "coprolite.figs.dir",
+  paste0(
+    "~/Documents/ucla/research/project_coprolite_viromes_NOT_CODE/",
+    "output20261207"
+  )
+)
+configure.figure.output(figs.dir, "contigs")
+contig.lifestyle.figs.dir <- file.path(figs.dir, "figure3_subplotsAndData")
+contig.prevalence.figs.dir <- file.path(
+  figs.dir, "figure4_subplotsAndData", "contigsVFOrfsPerAllOrfs"
+)
+contig.full.pool.figs.dir <- file.path(
+  figs.dir, "figure4_subplotsAndData", "contigsVFComposition"
+)
+contig.downsampling.figs.dir <- file.path(
+  figs.dir, "figure4_subplotsAndData", "contigsVFDownsampledComposition"
+)
+contig.examples.figs.dir <- file.path(
+  contig.downsampling.figs.dir, "contigsVFDownsamplingExamples"
+)
+MAX.ITER <- 1000
+EXCLUDED.ORIGINS <- c("BEL", "ENG")
+EXCLUDED.SAMPLE.PATTERN <- paste0(
+  "(^|[._-])(", paste(EXCLUDED.ORIGINS, collapse = "|"), ")([._-]|$)"
+)
+MIN_TOTAL_ORFS <- 5L
+```
+
+## Input loading and shared preparation
+
+All VF analyses select the explicitly suffixed set A tables, even when set B
+files coexist. Full-pool provenance is validated before analysis.
+
+```{r vf-input-paths}
+# use regenerated set A tables and validate their provenance.
+vfdb.input.paths <- file.path(data.dir, c(
+  phage.stats = "phage_vf_stats_VFDB_setA.csv",
+  sample.stats = "sample_vf_stats_VFDB_setA.csv",
+  orfs = "phage_vf_orfs_VFDB_setA.csv"
+))
+names(vfdb.input.paths) <- c("phage.stats", "sample.stats", "orfs")
+vfdb.version <- "VFDB_setA"
+vfdb.label <- sub("VFDB_set", "VFDB set ", vfdb.version)
+
+```
+
+### Reference preparation
+
+VFDB metadata are reshaped into the identifier and category fields needed to
+annotate subsequent hit-count results.
+
+```{r vfdb-alignment-format-reference}
+# read VFDB metadata and retain the identifier, name, and category fields.
+vf.meta.data <- read.csv(
+  file = paste0(data.dir, "/VFs.csv"),
+  header = TRUE)
+vf.reference <- vf.meta.data
+colnames(vf.reference) <- vf.reference[1, ]
+vf.reference <- vf.reference[-1, c("VFID", "VFCID", "VF_Name", "VFcategory")]
+```
+
+## Phage lifestyle predictions
+
+Lifestyle-prediction counts are read per sample and converted to total count,
+temperate-to-virulent ratios, and the fraction predicted temperate. The main
+comparison uses the temperate-to-virulent ratio, with group- and
+country-level bootstrap medians, a paleofecal-size downsampling sensitivity
+analysis and violin plots.
+
+```{r lifestyle-boot}
+# read lifestyle counts and remove samples excluded from this analysis.
+lifestyle.counts <- read.csv(
+  file = paste0(data.dir, "/lifestyle_counts.csv"),
+  header = TRUE,
+  row.names = 1
+  )
+lifestyle.counts <- lifestyle.counts %>% select(
+  -matches(EXCLUDED.SAMPLE.PATTERN), -any_of("pal.AUT_2612")
+  )
+# derive total counts, the unadjusted ratio, a +1 pseudocount ratio for
+# zero-safe comparison, and the temperate fraction.
+lifestyle.counts["total", ] <- colSums(lifestyle.counts)
+lifestyle.counts["temp_to_lyt", ] <-
+  lifestyle.counts["temperate", ] / lifestyle.counts["virulent", ]
+lifestyle.counts["temp_to_lyt_+1", ] <-
+  (lifestyle.counts["temperate", ] + 1) / (lifestyle.counts["virulent", ] + 1)
+lifestyle.counts["temp_perc", ] <-
+  lifestyle.counts["temperate", ] / lifestyle.counts["total", ]
+lifestyle.counts <- t(lifestyle.counts)
+# retain samples with more than 100 lifestyle predictions before summarizing.
+lifestyle.counts <- lifestyle.counts[lifestyle.counts[, "total"] > 100, ]
+lifestyle.counts <- t(lifestyle.counts)
+lifestyle.counts.t <- as.data.frame(t(lifestyle.counts))
+lifestyle.counts.t$group <- sub("\\..*$", "", rownames(lifestyle.counts.t))
+lifestyle.counts.t$country <- sub("^[^.]+\\.([A-Za-z]{3}).*$", "\\1", rownames(lifestyle.counts.t))
+
+# bootstrap group and country medians of the temperate-to-virulent ratio.
+lifestyle.boot.res <- get_row_median(
+  data = lifestyle.counts,
+  num_iter = MAX.ITER,
+  row_num = 5,
+  cats = c("ind", "pre", "pal")
+  )
+lifestyle.boot.res.by.country <- get_row_median(
+  data = lifestyle.counts,
+  num_iter = MAX.ITER,
+  row_num = 5,
+  cats = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER"),
+  bootstrap = TRUE
+  )
+pal.size <- nrow(lifestyle.counts.t %>% filter(group == "pal"))
+# downsample each group to the number of paleofecal samples for a balanced
+# comparison.
+lifestyle.boot.res.downsample <- get_row_median(
+  data = lifestyle.counts,
+  num_iter = MAX.ITER,
+  row_num = 5,
+  cats = c("ind", "pre", "pal"),
+  max_resample = pal.size
+  )
+
+# produce group, country, and balanced-group violin plots with bootstrap
+# intervals.
+lifestyle.voilin <- create_cat_voilins(
+  data = lifestyle.boot.res,
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "contigsLifestyleByCategory",
+  stable = TRUE,
+  plot_dir = contig.lifestyle.figs.dir,
+  cats_order = c("pal", "pre", "ind"),
+  plot.title = "Temperate-to-virulent phage ratio",
+  x.title = "Sample group",
+  y.title = "Temperate-to-virulent phage ratio"
+  )
+knitr::include_graphics(file.path(
+  contig.lifestyle.figs.dir, "contigsLifestyleByCategory.svg"
+))
+readr::write_csv(
+  lifestyle.voilin[[2]] %>%
+    transmute(group = cat, bootstrap.median = median_value,
+              lower = ymin, upper = ymax),
+  figure.output.file(contig.lifestyle.figs.dir, "contigsLifestyle.csv")
+)
+lifestyle.voilin.by.country <- create_cat_voilins(
+  data = lifestyle.boot.res.by.country,
+  ci_offset = 0.3,
+  file_name = "contigsLifestyleByPopulation",
+  stable = TRUE,
+  plot_dir = contig.lifestyle.figs.dir,
+  cats_order = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+                 "FJI", "MDG", "MEX", "NPL", "PER", "TZA",
+                 "CHN", "DNK", "ESP", "USA"),
+  plot.title = "Temperate-to-virulent phage ratio",
+  x.title = "Sample origin",
+  y.title = "Temperate-to-virulent phage ratio"
+  )
+knitr::include_graphics(file.path(
+  contig.lifestyle.figs.dir, "contigsLifestyleByPopulation.svg"
+))
+readr::write_csv(
+  lifestyle.voilin.by.country[[2]] %>%
+    transmute(population = cat, bootstrap.median = median_value,
+              lower = ymin, upper = ymax),
+  figure.output.file(contig.lifestyle.figs.dir, "contigsLifestyleByPopulation.csv")
+)
+lifestyle.voilin.downsampled <- create_cat_voilins(
+  data = lifestyle.boot.res.downsample,
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "contigsLifestyleDownsampled",
+  stable = TRUE,
+  plot_dir = contig.lifestyle.figs.dir,
+  cats_order = c("pal", "pre", "ind"),
+  plot.title = "Temperate-to-virulent phage ratio",
+  x.title = "Sample group",
+  y.title = "Temperate-to-virulent phage ratio"
+  )
+knitr::include_graphics(file.path(
+  contig.lifestyle.figs.dir, "contigsLifestyleDownsampled.svg"
+))
+readr::write_csv(
+  lifestyle.voilin.downsampled[[2]] %>%
+    transmute(group = cat, bootstrap.median = median_value,
+              lower = ymin, upper = ymax),
+  figure.output.file(contig.lifestyle.figs.dir, "contigsLifestyleDownsampled.csv")
+)
+
+
+```
+
+## Virulence-factor representation across groups
+
+The following analyses use Virulence Factor Database (VFDB) annotations to
+measure qualifying-hit prevalence and mapped-category composition.
+
+### Single-set full-pool VFDB analysis
+
+These descriptive summaries pool recognized lytic and temperate contigs after
+excluding BEL and ENG. Mapped composition uses qualifying mapped VF ORFs as
+its denominator. Presence requires at least one mapped VF ORF and retains
+zero-hit contigs. All pools Lytic + Temperate before calculating proportions.
+Unknown-lifestyle exclusions are reported in each plot caption.
+
+```{r versioned-contig-VFDB-analysis, results='asis'}
+cat("### Phage-level lifestyle and VFDB statistics\n\nThe unit in these descriptive comparisons is one predicted phage contig,\nwhich is not necessarily a complete phage genome. Both statistics use the\nsame qualifying set of VFDB hits from all bacterial-mode Prokka CDS calls\nafter the full-sequence\nE-value, score, and bias thresholds have been applied. Unknown lifestyle\nclassifications remain in the source table but are excluded from these\nknown-lifestyle summaries.", "\n\n")
+# read and validate one threshold-consistent row per predicted phage contig.
+phage.columns <- c(
+  "category", "origin", "sample", "contig_id", "lifestyle",
+  "contig_length", "total_bacterial_orfs", "qualifying_vf_orfs",
+  "vf_orf_prevalence", "vf_covered_bases", "vf_contig_coverage",
+  "orf_pool", "vfdb_version"
+)
+phage.vf.stats <- data.table::fread(
+  vfdb.input.paths[["phage.stats"]], select = phage.columns,
+  data.table = FALSE
+)
+validate.vf.pool(phage.vf.stats, vfdb.version)
+
+```
+
+```{r contig-category-composition, results='asis', fig.width=17, fig.height=8}
+cat("### Contig VF-category composition and presence/absence\n\n")
+cat(paste(
+  "VF-present contigs have at least one mapped VF ORF. Full-pool and",
+  "downsampled summaries retain zero-hit contigs and recognized lifestyles.",
+  "Each of 1,000 seed-123 iterations fixes all 14,613 lytic and 19,606",
+  "temperate paleo contigs, and samples those numbers without replacement",
+  "within each modern group. Population panels summarize these selections;",
+  "populations are not sampled independently. Pooled lifestyle counts are",
+  "combined before proportions are calculated. Mean bars use arithmetic",
+  "means without renormalization or intervals. Empty VF denominators and",
+  "empty selected groups contribute zeros, so mean bars can sum to less",
+  "than 100%. Empty population groups display No selected contigs.",
+  "Separate composition/presence CSVs and SVGs cover iterations 01-10.\n\n"
+))
+contig.category.paths <- run.contig.category.analysis(
+  vfdb.input.paths[["orfs"]], phage.vf.stats, vf.reference,
+  contig.full.pool.figs.dir,
+  excluded.origins = EXCLUDED.ORIGINS, downsample = TRUE,
+  downsampling.directory = contig.downsampling.figs.dir,
+  examples.directory = contig.examples.figs.dir
+)
+knitr::include_graphics(contig.category.paths)
+rm(phage.vf.stats)
+invisible(gc())
+
+```
+
+```{r sample-vf-preparation, results='asis'}
+cat("### Per-ORF prevalence\n\nAll bacterial-mode Prokka proteins are searched, including hypothetical\nand named non-EC proteins. Alignments are filtered with stringent\nE-value, score, and bias thresholds. For each sample and ORF, only the\nbest-ranked qualifying hit is retained, then counts are completed with zeros\nfor samples lacking a hit.", "\n\n")
+# filter to qualifying VFDB alignments and retain the dominant hit per
+# sample--ORF pair before tabulating counts.
+sample.vf.stats <- read.csv(
+  vfdb.input.paths[["sample.stats"]]
+)
+validate.vf.pool(sample.vf.stats, vfdb.version)
+if (anyDuplicated(sample.vf.stats$sample)) {
+  stop("Duplicate sample VFDB summaries")
+}
+sample.vf.stats <- sample.vf.stats %>%
+  filter(!origin %in% EXCLUDED.ORIGINS,
+         !sample %in% c("pal.ENG_LG4560.69", "pal.AUT_2612"))
+# use pooled sample totals for prevalence and sample eligibility.
+vf.prot.counts <- sample.vf.stats %>%
+  filter(total_bacterial_orfs > MIN_TOTAL_ORFS) %>%
+  transmute(sample, vfdb.count = qualifying_vf_orfs,
+            total = total_bacterial_orfs, proportion = vf_orf_prevalence)
+vf.prot.counts <- vf.prot.counts %>%
+  select(sample, vfdb.count, total, proportion) %>%
+  pivot_longer(-sample, names_to = "metric", values_to = "value") %>%
+  pivot_wider(names_from = sample, values_from = value)
+vf.prot.counts.t <- as.data.frame(t(vf.prot.counts))
+vf.prot.counts.t$group <- sub("\\..*$", "", rownames(vf.prot.counts.t))
+vf.prot.counts.t$country <- sub("^[^.]+\\.([A-Za-z]{3}).*$", "\\1", rownames(vf.prot.counts.t))
+colnames(vf.prot.counts.t) <- c(vf.prot.counts.t[1, ][1:3], "group", "country")
+vf.prot.counts.t <- vf.prot.counts.t[-1, ]
+vf.prot.counts.t$vfdb.count <- as.numeric(vf.prot.counts.t$vfdb.count)
+vf.prot.counts.t$total <- as.numeric(vf.prot.counts.t$total)
+vf.prot.counts.t$proportion <- as.numeric(vf.prot.counts.t$proportion)
+
+```
+
+```{r prevalence-sample-cohort, results='asis'}
+# compare eligible samples' lifestyle ratios with their VFDB-hit ORF
+# prevalence. Each sample must pass both the lifestyle total (>100) and
+# total bacterial ORFs (>MIN_TOTAL_ORFS) eligibility filters used above.
+lifestyle.vf.plot.data <- lifestyle.counts.t %>%
+  rownames_to_column("sample") %>%
+  transmute(
+    sample = sample,
+    temp_to_lyt = as.numeric(temp_to_lyt),
+    group = factor(group, levels = c("pal", "pre", "ind")),
+    country = factor(
+      sub("^[^.]+\\.([A-Za-z]{3}).*$", "\\1", sample),
+      levels = c(
+        "AUT", "AWC", "BMS", "ZAF", "ZAP", "FJI", "MDG", "MEX",
+        "NPL", "PER", "TZA", "CHN", "DNK", "ESP", "USA"
+      )
+    )
+  ) %>%
+  inner_join(
+    vf.prot.counts.t %>%
+      rownames_to_column("sample") %>%
+      transmute(
+        sample = sample,
+        vf_orf_prevalence = as.numeric(proportion)
+      ),
+    by = "sample"
+  ) %>%
+  filter(is.finite(temp_to_lyt), is.finite(vf_orf_prevalence))
+
+if (anyDuplicated(lifestyle.vf.plot.data$sample) > 0 ||
+    !identical(
+      sort(unique(as.character(lifestyle.vf.plot.data$group))),
+      c("ind", "pal", "pre")
+    ) ||
+    any(!is.finite(lifestyle.vf.plot.data$temp_to_lyt)) ||
+    any(!is.finite(lifestyle.vf.plot.data$vf_orf_prevalence))) {
+  stop("Lifestyle-VFDB plot data must contain one finite row per sample and ",
+       "all sample groups.")
+}
+
+```
+
+```{r sample-vf-prevalence-bootstrap, results='asis'}
+# retain the established joint lifestyle and ORF eligibility cohort
+vf.prevalence.bootstrap.data <- lifestyle.vf.plot.data %>%
+  select(sample, vf_orf_prevalence) %>%
+  pivot_wider(names_from = sample, values_from = vf_orf_prevalence)
+
+# bootstrap medians of qualifying VFDB-hit ORFs per bacterial-mode Prokka ORF.
+vf.prot.boot.res <- get_row_median(
+  data = vf.prevalence.bootstrap.data,
+  num_iter = MAX.ITER,
+  row_num = 1,
+  cats = c("ind", "pre", "pal")
+  )
+vf.prot.boot.res.by.country <- get_row_median(
+  data = vf.prevalence.bootstrap.data,
+  num_iter = MAX.ITER,
+  row_num = 1,
+  cats = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+           "CHN", "DNK", "ESP", "USA",
+           "FJI", "MEX", "MDG", "TZA", "NPL", "PER")
+  )
+pal.size.vf.prot <- sum(lifestyle.vf.plot.data$group == "pal")
+# balance the bootstrap resampling size to the paleofecal group.
+pal.size.vf.prot.boot.res.downsample <- get_row_median(
+  data = vf.prevalence.bootstrap.data,
+  num_iter = MAX.ITER,
+  row_num = 1,
+  cats = c("ind", "pre", "pal"),
+  max_resample = pal.size.vf.prot
+  )
+
+# produce group, country, and balanced-group prevalence violin plots.
+vf.prot.voilin <- create_cat_voilins(
+  data = vf.prot.boot.res,
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "contigsVFOrfsPerAllOrfs",
+  stable = TRUE,
+  plot_dir = contig.prevalence.figs.dir,
+  cats_order = c("pal", "pre", "ind"),
+  plot.title = "Qualifying VFDB-hit ORFs / all Prokka ORFs",
+  x.title = "Sample group",
+  y.title = "Qualifying VFDB-hit ORFs / all Prokka ORFs"
+  )
+knitr::include_graphics(file.path(
+  contig.prevalence.figs.dir, "contigsVFOrfsPerAllOrfs.svg"
+))
+readr::write_csv(
+  vf.prot.voilin[[2]] %>%
+    transmute(group = cat, bootstrap.median = median_value,
+              lower = ymin, upper = ymax),
+  figure.output.file(contig.prevalence.figs.dir, "contigsVFOrfsPerAllOrfs.csv")
+)
+vf.prot.voilin.by.country <- create_cat_voilins(
+  data = vf.prot.boot.res.by.country,
+  ci_offset = 0.3,
+  file_name = "contigsVFOrfsPerAllOrfsByPopulation",
+  stable = TRUE,
+  plot_dir = contig.prevalence.figs.dir,
+  cats_order = c("AUT", "AWC", "BMS", "ZAF", "ZAP",
+                 "FJI", "MDG", "MEX", "NPL", "PER", "TZA",
+                 "CHN", "DNK", "ESP", "USA"),
+  plot.title = "Qualifying VFDB-hit ORFs / all Prokka ORFs",
+  x.title = "Sample origin",
+  y.title = "Qualifying VFDB-hit ORFs / all Prokka ORFs"
+  )
+knitr::include_graphics(file.path(
+  contig.prevalence.figs.dir, "contigsVFOrfsPerAllOrfsByPopulation.svg"
+))
+readr::write_csv(
+  vf.prot.voilin.by.country[[2]] %>%
+    transmute(population = cat, bootstrap.median = median_value,
+              lower = ymin, upper = ymax),
+  figure.output.file(contig.prevalence.figs.dir,
+                     "contigsVFOrfsPerAllOrfsByPopulation.csv")
+)
+vf.prot.voilin.downsampled <- create_cat_voilins(
+  data = pal.size.vf.prot.boot.res.downsample,
+  ci_offset = c(0.15, 0.55, 0.55),
+  file_name = "contigsVFOrfsPerAllOrfsDownsampled",
+  stable = TRUE,
+  plot_dir = contig.prevalence.figs.dir,
+  cats_order = c("pal", "pre", "ind"),
+  plot.title = "Qualifying VFDB-hit ORFs / all Prokka ORFs",
+  x.title = "Sample group",
+  y.title = "Qualifying VFDB-hit ORFs / all Prokka ORFs"
+  )
+knitr::include_graphics(file.path(
+  contig.prevalence.figs.dir, "contigsVFOrfsPerAllOrfsDownsampled.svg"
+))
+readr::write_csv(
+  vf.prot.voilin.downsampled[[2]] %>%
+    transmute(group = cat, bootstrap.median = median_value,
+              lower = ymin, upper = ymax),
+  figure.output.file(contig.prevalence.figs.dir,
+                     "contigsVFOrfsPerAllOrfsDownsampled.csv")
+)
+
+
+```
+
+## SourceTracker attribution of coprolite samples
+
+SourceTracker provides estimated proportions and standard deviations for the
+Industrial, NonIndustrial, Soil, and Unknown source categories. The figures
+show proportions with plus-or-minus-one-standard-deviation intervals, a
+log-scale view for small contributions, and two log-ratio summaries: modern
+(Industrial + NonIndustrial) versus Soil, and Non-industrial versus
+Industrial. Positive log ratios indicate that the numerator source category is
+more strongly represented.
+
+```{r plot-source-tracker-results}
+# read SourceTracker's estimated source proportions and their standard
+# deviations.
+mixing.props <- read.table(
+  file = paste0(data.dir, "/sourcetracker_output/mixing_proportions.txt"),
+  header = 1, sep = "\t") %>%
+  filter(!str_detect(SampleID, EXCLUDED.SAMPLE.PATTERN))
+mixing.sds <- read.table(
+  file = paste0(data.dir, "/sourcetracker_output/mixing_proportions_stds.txt"),
+  header = 1, sep = "\t") %>%
+  filter(!str_detect(SampleID, EXCLUDED.SAMPLE.PATTERN))
+mixing.props
+mixing.sds
+```
+
+```{r plot-mixing-proportions-from-sourcetracker}
+# create the output directory and reshape SourceTracker estimates into a
+# sample-by-source table.
+source.tracker.fig.dir <- figs.dir
+
+get.sample.label <- function(sample.id) {
+  sub("^([^_]+)_([^_]+).*", "\\1_\\2", sample.id)
+}
+
+props.long <- mixing.props %>%
+  mutate(sample = get.sample.label(SampleID)) %>%
+  pivot_longer(
+    cols = -c(SampleID, sample),
+    names_to = "source",
+    values_to = "prop"
+  )
+
+sds.long <- mixing.sds %>%
+  mutate(sample = get.sample.label(SampleID)) %>%
+  pivot_longer(
+    cols = -c(SampleID, sample),
+    names_to = "source",
+    values_to = "sd"
+  )
+
+# join proportions to their standard deviations, order source categories, and
+# bound displayed uncertainty intervals to the probability scale.
+source.levels <- c("Industrial", "NonIndustrial", "Soil", "Unknown")
+source.labels <- c("Industrial", "Non-industrial", "Soil", "Unknown")
+source.colors <- RColorBrewer::brewer.pal(9, "Greys")[c(8, 6, 4, 2)]
+
+mixing.df <- props.long %>%
+  inner_join(sds.long, by = c("SampleID", "sample", "source")) %>%
+  mutate(
+    source = factor(source, levels = source.levels),
+    sample = factor(sample, levels = unique(sample)),
+    ymin = pmax(0, prop - sd),
+    ymax = pmin(1, prop + sd)
+  )
+
+# plot source proportions with plus-or-minus-one-standard-deviation intervals.
+dodge.width <- 0.8
+mixing.prop.plot <- ggplot(
+  mixing.df,
+  aes(x = sample, y = prop, fill = source)
+) +
+  geom_col(
+    color = "black",
+    position = position_dodge(width = dodge.width),
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(ymin = ymin, ymax = ymax),
+    position = position_dodge(width = dodge.width),
+    width = 0.3,
+    linewidth = 0.5
+  ) +
+  scale_fill_manual(labels = source.labels, values = source.colors) +
+  scale_y_continuous(
+    limits = c(0, 1),
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  labs(
+    title = "SourceTracker Mixing Proportions",
+    x = "Coprolite sample",
+    y = "Estimated source proportion",
+    fill = "Source"
+  ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 30, 30, 20, "points"),
+    axis.title.y = element_text(size = 18, face = "bold",
+                                margin = margin(r = 20)),
+    axis.text.x = element_text(angle = -30, hjust = 0, size = 12),
+    axis.text.y = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(size = 16),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+ggsave(
+  filename = figure.output.file(
+    source.tracker.fig.dir, "sourcetrackerMixingProportions.svg"
+  ),
+  plot = mixing.prop.plot,
+  height = 8,
+  width = 14
+)
+knitr::include_graphics(file.path(figs.dir, "sourcetrackerMixingProportions.svg"))
+
+# for the log-scale plot, replace zeros and zero-bounded intervals with half
+# the smallest observed nonzero proportion so they can be displayed.
+min.nonzero.prop <- min(mixing.df$prop[mixing.df$prop > 0], na.rm = TRUE)
+log.floor <- min.nonzero.prop / 2
+
+mixing.log.df <- mixing.df %>%
+  mutate(
+    prop.log = pmax(prop, log.floor),
+    ymin.log = pmax(ymin, log.floor),
+    ymax.log = pmax(ymax, log.floor)
+  )
+
+mixing.log.plot <- ggplot(
+  mixing.log.df,
+  aes(x = sample, fill = source)
+) +
+  geom_col(
+    aes(y = prop.log),
+    color = "black",
+    position = position_dodge(width = dodge.width),
+    width = 0.7
+  ) +
+  geom_errorbar(
+    aes(ymin = ymin.log, ymax = ymax.log),
+    position = position_dodge(width = dodge.width),
+    width = 0.3,
+    linewidth = 0.5
+  ) +
+  scale_fill_manual(labels = source.labels, values = source.colors) +
+  scale_y_log10(
+    limits = c(1e-5, 1),
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  labs(
+    title = "SourceTracker Mixing Proportions",
+    subtitle = paste0("Log10 y axis; zeros shown at ", signif(log.floor, 2)),
+    x = "Coprolite sample",
+    y = "Estimated source proportion (log10)",
+    fill = "Source"
+  ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 30, 30, 20, "points"),
+    axis.title.y = element_text(size = 18, face = "bold",
+                                margin = margin(r = 20)),
+    axis.text.x = element_text(angle = -30, hjust = 0, size = 12),
+    axis.text.y = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(size = 16),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+ggsave(
+  filename = figure.output.file(
+    source.tracker.fig.dir, "sourcetrackerMixingProportionsLog10.svg"
+  ),
+  plot = mixing.log.plot,
+  height = 8,
+  width = 14
+)
+knitr::include_graphics(file.path(figs.dir, "sourcetrackerMixingProportionsLog10.svg"))
+
+# calculate log10 ratios for modern-versus-soil and non-industrial-versus-
+# industrial contributions using the same zero-safe floor.
+source.ratio.df <- mixing.df %>%
+  select(sample, source, prop) %>%
+  pivot_wider(names_from = source, values_from = prop) %>%
+  mutate(
+    soil.prop = pmax(Soil, log.floor),
+    human.prop = pmax(Industrial + NonIndustrial, log.floor),
+    industrial.prop = pmax(Industrial, log.floor),
+    nonindustrial.prop = pmax(NonIndustrial, log.floor),
+    human.vs.soil = log10(human.prop / soil.prop),
+    nonindustrial.vs.industrial = log10(
+      nonindustrial.prop / industrial.prop
+    )
+  ) %>%
+  select(sample, human.vs.soil, nonindustrial.vs.industrial) %>%
+  pivot_longer(
+    cols = c(human.vs.soil, nonindustrial.vs.industrial),
+    names_to = "ratio",
+    values_to = "log10.fold.change"
+  ) %>%
+  mutate(
+    ratio = factor(
+      ratio,
+      levels = c("human.vs.soil", "nonindustrial.vs.industrial"),
+      labels = c(
+        "Modern / Soil",
+        "Non-industrial / Industrial"
+      )
+    )
+  )
+
+source.ratio.colors <- RColorBrewer::brewer.pal(9, "Greys")[c(8, 5)]
+
+source.ratio.plot <- ggplot(
+  source.ratio.df,
+  aes(x = sample, y = log10.fold.change, fill = ratio)
+) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.7) +
+  geom_col(
+    color = "black",
+    position = position_dodge(width = dodge.width),
+    width = 0.7
+  ) +
+  scale_fill_manual(values = source.ratio.colors) +
+  labs(
+    title = "SourceTracker Log Ratios",
+    subtitle = paste0("Values above zero indicate numerator > denominator; ",
+                      "zeros shown at ", signif(log.floor, 2)),
+    x = "Coprolite sample",
+    y = "log10 source ratio",
+    fill = "Ratio"
+  ) +
+  theme_bw() +
+  theme(
+    plot.margin = margin(20, 30, 30, 20, "points"),
+    axis.title.y = element_text(size = 18, face = "bold",
+                                margin = margin(r = 20)),
+    axis.text.x = element_text(angle = -30, hjust = 0, size = 12),
+    axis.text.y = element_text(size = 14),
+    legend.position = "top",
+    legend.title = element_blank(),
+    legend.text = element_text(size = 16),
+    legend.spacing.x = unit(0.6, "cm"),
+    legend.key.width = unit(1.3, "cm"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+
+ggsave(
+  filename = figure.output.file(
+    source.tracker.fig.dir, "sourcetrackerLog10Ratios.svg"
+  ),
+  plot = source.ratio.plot,
+  height = 8,
+  width = 14
+)
+knitr::include_graphics(file.path(figs.dir, "sourcetrackerLog10Ratios.svg"))
+
+source.ratio.summary <- source.ratio.df %>%
+  mutate(
+    ratio = case_when(
+      ratio == "Modern / Soil" ~ "modern_vs_soil_log10",
+      ratio == "Non-industrial / Industrial" ~
+        "nonindustrial_vs_industrial_log10"
+    )
+  ) %>%
+  select(sample, ratio, log10.fold.change) %>%
+  pivot_wider(
+    names_from = ratio,
+    values_from = log10.fold.change
+  ) %>%
+  mutate(
+    sample = factor(sample, levels = unique(source.ratio.df$sample))
+  )
+
+source.ratio.summary
+
+readr::write_csv(
+  source.ratio.summary,
+  file = figure.output.file(source.tracker.fig.dir, "sourcetrackerProportionsSummary.csv")
+)
+```
+

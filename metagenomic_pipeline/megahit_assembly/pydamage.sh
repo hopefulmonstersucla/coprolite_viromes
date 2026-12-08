@@ -4,16 +4,20 @@
 #       Project Coprolite Viromes
 #       pydamage.sh
 ###############################################################################
-#$ -cwd
-#$ -N pydam
-#$ -o /u/scratch/a/ayd1n/joblogs/pydamage_extra/
-#$ -j y
-#$ -pe shared 8
-#$ -l h_rt=20:00:00,h_data=8G
-#$ -M $USER@mail
-#$ -m ea
 
-for FILE in ~/project_coprolite_viromes/general_bash_functions/* ; do source $FILE ; done
+
+
+# submit before environment setup; the log directory must already exist.
+code_dir="${VIROME_CODE_DIR:-$HOME/project_coprolite_viromes}"
+source "$code_dir/general_bash_functions/slurm.sh"
+if [[ -z ${SLURM_JOB_ID:-} && ${1:-} != -h && ${1:-} != --help ]]; then
+    export VIROME_CODE_DIR="$code_dir"
+    submit_slurm pydam "$SCRATCH/joblogs/pydamage_extra" 1 8 8 END,FAIL \
+        "$code_dir/megahit_assembly/pydamage.sh" "$@"
+    exit $?
+fi
+
+for FILE in "${VIROME_CODE_DIR:-$HOME/project_coprolite_viromes}"/general_bash_functions/* ; do source $FILE ; done
 
 
 set -euo pipefail
@@ -22,7 +26,7 @@ usage() {
     cat <<'EOF'
 Usage (fixed order, no flags):
 
-  qsub pydamage_on_contigs.qsub.sh \
+  bash megahit_assembly/pydamage.sh \
       <contigs.fa> \
       <output_dir> \
       <R1.fastq[.gz] or -> \
@@ -36,7 +40,7 @@ Notes:
   * Provide reads as any combo, but at least one of R1/R2/SE must be non-"-".
     - Paired-end: R1 and R2 set; SE should be "-"
     - Single-end: SE set; R1 and R2 should be "-"
-  * Use "-" to accept defaults for threads (NSLOTS/16), threshold (0.5), or sample_id (derived from contigs filename).
+  * Use "-" to accept defaults for threads (SLURM_CPUS_PER_TASK/16), threshold (0.5), or sample_id (derived from contigs filename).
   * Output files:
       <output_dir>/<sample_id>_all_contigs.fa.unfiltered
       <output_dir>/<sample_id>_all_contigs.fa
@@ -45,11 +49,9 @@ EOF
 }
 
 # ---------------------------- environment setup -------------------------------
-source /u/local/Modules/default/init/modules.sh
-module load anaconda3
-conda activate qc
+activate_environment qc || exit 1
 
-# ----------------------------- Positional args --------------------------------
+# ----------------------------- positional args --------------------------------
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" || "$#" -lt 2 ]]; then
     usage; exit 0
 fi
@@ -63,37 +65,39 @@ threads_in="${6:-"-"}"
 pydmg_thresh_in="${7:-"-"}"
 sample_id_in="${8:-"-"}"
 
-# ----------------------------- Defaults/normalize -----------------------------
+# ----------------------------- defaults/normalize -----------------------------
 if [[ -z "$contigs" ]]; then
     echo "ERROR: <contigs.fa> is required." >&2
     usage; exit 1
 fi
 
-# Interpret "-" as "no_data" for read args
+# interpret "-" as "no_data" for read args
 R1="${R1:-"-"}"; [[ "$R1" == "-" ]] && R1="no_data"
 R2="${R2:-"-"}"; [[ "$R2" == "-" ]] && R2="no_data"
 SE="${SE:-"-"}"; [[ "$SE" == "-" ]] && SE="no_data"
 
-# Threads default: prefer NSLOTS if available, else 16
+# threads default to the allocation, or 16 outside Slurm
 threads="${threads_in}"
 if [[ -z "${threads}" || "${threads}" == "-" ]]; then
-    threads="${NSLOTS:-16}"
+    threads="${SLURM_CPUS_PER_TASK:-16}"
 fi
 
-# Threshold default 0.5
+validate_cpus "$threads" || exit 2
+
+# threshold default 0.5
 pydmg_thresh="${pydmg_thresh_in}"
 if [[ -z "${pydmg_thresh}" || "${pydmg_thresh}" == "-" ]]; then
     pydmg_thresh="0.5"
 fi
 
-# Sample ID default derived from contigs filename (strip common fasta extensions)
+# sample ID default derived from contigs filename (strip common fasta extensions)
 if [[ -z "${sample_id_in}" || "${sample_id_in}" == "-" ]]; then
     sample_id="$(basename "$contigs" | sed 's/\.[Ff][Aa]\([Ss][Tt]\)\{0,1\}[Aa]*$//')"
 else
     sample_id="${sample_id_in}"
 fi
 
-# ----------------------------- Checks ----------------------------------------
+# ----------------------------- checks ----------------------------------------
 if [[ "$R1" == "no_data" && "$R2" == "no_data" && "$SE" == "no_data" ]]; then
     echo "ERROR: Provide at least one read input among R1, R2, or SE." >&2
     usage; exit 1
@@ -103,10 +107,10 @@ if [[ ! -s "$contigs" ]]; then
     exit 1
 fi
 
-# Ensure log dir exists for SGE
+# retain the established log directory
 mkdir -p "$SCRATCH/joblogs/pydamage_extra/"
 
-# ---------------------------- Paths & names ----------------------------------
+# ---------------------------- paths & names ----------------------------------
 mkdir -p "$outdir"
 mapdir="${outdir}/align"
 pd_dir="${outdir}/pydamage"
@@ -120,10 +124,9 @@ keep_ids="${pd_dir}/keep_ids.txt"
 
 mkdir -p "$mapdir" "$pd_dir"
 
-# --------------------------- Tool discovery ----------------------------------
+# --------------------------- tool discovery ----------------------------------
 bt2_build="$software/bowtie2-2.5.1-linux-x86_64/bowtie2-build"
 bowtie2="$software/bowtie2-2.5.1-linux-x86_64/bowtie2"
-samtools="$software/samtools-1.18/samtools"
 pydamage="$(command -v pydamage || true)" 
 
 if [[ ! -x "$bt2_build" || ! -x "$bowtie2" || ! -x "$samtools" || -z "$pydamage" ]]; then
@@ -135,8 +138,8 @@ if [[ ! -x "$bt2_build" || ! -x "$bowtie2" || ! -x "$samtools" || -z "$pydamage"
     exit 1
 fi
 
-# ------------------------------ Align (Step 2) --------------------------------
-# Skip alignment + MD tagging entirely if final output already exists
+# ------------------------------ align (Step 2) --------------------------------
+# skip alignment + MD tagging entirely if final output already exists
 if [[ -f "$calmd_bam" ]]; then
     echo "$(timestamp): $calmd_bam already exists — skipping alignment and calmd steps."
 else
@@ -146,16 +149,16 @@ else
     echo "$(timestamp): aligning reads to contigs (SE/PE aware)"
     if [[ "$R1" != "no_data" && "$R2" != "no_data" && "$SE" != "no_data" ]]; then
         "$bowtie2" -x "$idx" -1 "$R1" -2 "$R2" -U "$SE" --very-sensitive -k 1 --no-unal -p "$threads" \
-        | "$samtools" view -@ "$threads" -b - \
-        | "$samtools" sort -@ "$threads" -o "$sorted_bam" -
+        | "$samtools" view -@ "$((threads - 1))" -b - \
+        | "$samtools" sort -@ "$((threads - 1))" -o "$sorted_bam" -
     elif [[ "$R1" != "no_data" && "$R2" != "no_data" ]]; then
         "$bowtie2" -x "$idx" -1 "$R1" -2 "$R2" --very-sensitive -k 1 --no-unal -p "$threads" \
-        | "$samtools" view -@ "$threads" -b - \
-        | "$samtools" sort -@ "$threads" -o "$sorted_bam" -
+        | "$samtools" view -@ "$((threads - 1))" -b - \
+        | "$samtools" sort -@ "$((threads - 1))" -o "$sorted_bam" -
     elif [[ "$SE" != "no_data" ]]; then
         "$bowtie2" -x "$idx" -U "$SE" --very-sensitive -k 1 --no-unal -p "$threads" \
-        | "$samtools" view -@ "$threads" -b - \
-        | "$samtools" sort -@ "$threads" -o "$sorted_bam" -
+        | "$samtools" view -@ "$((threads - 1))" -b - \
+        | "$samtools" sort -@ "$((threads - 1))" -o "$sorted_bam" -
     else
         echo "ERROR: invalid read combination." >&2
         exit 1
@@ -163,11 +166,11 @@ else
     "$samtools" index "$sorted_bam"
 
     echo "$(timestamp): adding MD tags (samtools calmd)"
-    "$samtools" calmd -@ "$threads" -b "$sorted_bam" "$contigs" > "$calmd_bam"
+    "$samtools" calmd -@ "$((threads - 1))" -b "$sorted_bam" "$contigs" > "$calmd_bam"
     "$samtools" index "$calmd_bam"
 fi
 
-# ------------------------------ PyDamage (Step 3) -----------------------------
+# ------------------------------ run PyDamage (Step 3) -----------------------------
 echo "$(timestamp): running PyDamage analyze (threads=$threads)"
 rm -rf "$pd_dir"; mkdir -p "$pd_dir"
 "$pydamage" --outdir "$pd_dir" analyze --force -p "$threads" "$calmd_bam"
@@ -175,7 +178,7 @@ rm -rf "$pd_dir"; mkdir -p "$pd_dir"
 echo "$(timestamp): filtering PyDamage results (threshold=$pydmg_thresh)"
 "$pydamage" --outdir "$pd_dir" -t "$pydmg_thresh" filter "${pd_dir}/pydamage_results.csv"
 
-# ----------------------- Export filtered FASTA (Step 4) -----------------------
+# ----------------------- export filtered FASTA (Step 4) -----------------------
 echo "$(timestamp): writing unfiltered copy -> $final_all_unfiltered"
 cp -f "$contigs" "$final_all_unfiltered"
 
@@ -190,7 +193,7 @@ if [[ -z "$csv_to_use" ]]; then
     echo "$(timestamp): PyDamage CSV not found; exporting UNFILTERED contigs as final."
     cp -f "$final_all_unfiltered" "$final_all"
 else
-    # Extract contig IDs to keep (header-robust: 'reference' or 'contig')
+    # extract contig IDs to keep (header-robust: 'reference' or 'contig')
     awk -F',' '
         NR==1 {
             for (i=1;i<=NF;i++) { h[tolower($i)]=i }
