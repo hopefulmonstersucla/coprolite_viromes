@@ -11,21 +11,34 @@ assembly contigs that were already produced upstream (assembly + pyDamage
 ancient-DNA filtering are not included here). Job scripts contain `#$ -l`,
 `#$ -pe`, and `module load` directives specific to that cluster.
 
-This code accompanies the preprint
+This code updates analyses associated with the preprint
 [Karatas, Iter, et al. (2025), *Transitions in human gut viral communities
 from ancient to industrialized societies*](https://doi.org/10.1101/2025.09.16.676446),
 bioRxiv.
 
 ## Data
 
+**These files were regenerated with CheckV's conservative host-trimming using CheckV 1.1.1 and
+differ from the set previously described in the preprint, which used CheckV 1.0.1**
+
 - `data/complete-phage-genomes.fa.gz` — the final set of complete phage
-  genomes (3,261 sequences) recovered and pooled across all paleo/
+  genomes (2,191 sequences) recovered and pooled across all paleo/
   pre-industrial/industrial cohorts (the combined output of step 5 below);
-  this is the input to gene calling and clustering (steps 8–9).
+  this is the input to gene calling and clustering (steps 8–9). Proviruses
+  carry CheckV's `_1` suffix; free (lytic) genomes keep the plain contig ID.
 - `data/complete-quality-summary.tsv` — the corresponding CheckV
-  `quality_summary.tsv` rows, giving completeness, contamination, provirus
-  status, and other CheckV quality metrics per contig. Note that one contig contains two
-  independently complete, embedded proviruses reported as a single row.
+  `quality_summary.tsv` rows (2,191), giving completeness, contamination,
+  provirus status, and other CheckV quality metrics per contig, plus the two
+  columns `add_metadata.py` appends: `Lifestyle` (Temperate/Lytic) and
+  `Source` (cohort period). One row per sequence, so the table and the FASTA
+  are 1:1.
+Summary of the current set:
+
+| | Paleo | Pre-Industrial | Industrial | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Lytic | 30 | 1,275 | 481 | 1,786 |
+| Temperate | 5 | 265 | 135 | 405 |
+| **Total** | **35** | **1,540** | **616** | **2,191** |
 
 ## Pipeline order
 
@@ -36,7 +49,9 @@ bioRxiv.
    `viruses.fna`, `completeness.tsv`, `contamination.tsv`,
    `complete_genomes.tsv`) to `<sample>/` in the working directory.
    Requires a `checkv_env` conda environment and `$CHECKVDB` pointed at a
-   local CheckV database (v1.5).
+   local CheckV database (v1.5). Runs with `--conservative-trimming`, which
+   applies CheckV's stricter host-boundary cutoff when trimming host regions
+   off proviruses; this flag requires CheckV >= 1.1.0.
 
 2. **`find_quality_summary.sh`** — diagnostic helper: scans sample
    directories for missing `quality_summary.tsv` (failed/incomplete CheckV
@@ -77,8 +92,11 @@ bioRxiv.
 
 8. **`run_prodigal.sh`** — gene calling (`prodigal -p meta`) on a cohort's
    cut genome FASTA. `-s <cohort>` selects the input file
-   (`<cohort>_genomes_best_cut.fa`); writes `gene_coords.gbk` and
-   `proteins.faa`.
+   (`<cohort>_genomes_complete_cut.fa`, from step 5); writes
+   `gene_coords.gbk` and `proteins.faa`. Note this is standalone Prodigal
+   2.6.3, not the pyrodigal-gv that CheckV uses internally: in `-p meta`
+   Prodigal 2.6.3 considers translation tables 11 and 4 only, and the
+   published protein set is consistent with that.
 
 9. **`run-vcontact2.sh`** — builds the gene-to-genome map
    (`vcontact2_gene2genome`) from the Prodigal protein FASTA, then runs
@@ -92,33 +110,48 @@ bioRxiv.
     Pre-Industrial / Paleo, inferred from the `ind-`/`pre-`/`pal-` prefix)
     and lifestyle (Temperate/Lytic, by merging against the CheckV `provirus`
     column). Output: `new_gbg_overview.csv`.
+    ```
+    python annotate_network.py --network genome_by_genome_overview.csv \
+        --checkv complete-quality-summary.tsv --output new_gbg_overview.csv
+    ```
+    vConTACT2 renames CheckV proviruses to `<contig_id>_1`, so those rows do
+    not join against the CheckV `contig_id` column directly. Because contig
+    IDs themselves end in `_<number>` (`k79_36720`), the script matches
+    exactly first and strips a trailing `_<number>` only as a fallback; a
+    blind strip would corrupt free-genome IDs. It aborts rather than writing
+    a table with silently unannotated genomes.
 
 11. **`count_lifestyle.py`** — tallies Lifestyle counts per time period from
-    the annotated network table → `lifestyle_counts.csv`.
+    the annotated network table → `lifestyle_counts.csv`, and reports how
+    many genomes in each period and lifestyle joined a viral cluster.
+    ```
+    python count_lifestyle.py --network new_gbg_overview.csv \
+        --output lifestyle_counts.csv
+    ```
 
 12. **`Network-Permutation-May.ipynb`** — exploratory downstream notebook that
     uses the annotated vConTACT2 network and `.ntw` edge list to compare
     observed time-period edge-pair proportions against 1,000 randomized
     label-pair permutations.
 
+    Note singletons carry no edges and so do not appear in the `.ntw` file.
+
 ## Requirements
 
-These are the exact versions used for the original run (recovered from the
-cluster's conda environments), pinned in `environment-checkv.yml`,
-`environment-vcontact2.yml`, and `requirements.txt`. Later versions will
-likely work but haven't been verified against this code.
+These are the versions pinned in `environment-checkv.yml`,
+`environment-vcontact2.yml`, and `requirements.txt`.
 
 | Tool / package | Version | Used by | Install |
 | --- | --- | --- | --- |
-| [CheckV](https://bitbucket.org/berkeleylab/CheckV) | 1.0.1 | `run_checkv.sh` | `environment-checkv.yml` (conda env `checkv_env`) |
+| [CheckV](https://bitbucket.org/berkeleylab/CheckV) | 1.1.1 | `run_checkv.sh` | `environment-checkv.yml` (conda env `checkv_env`) |
 | CheckV database | v1.5 | `run_checkv.sh` | downloaded separately, path set via `$CHECKVDB` |
-| Diamond | 2.1.13 | bundled with CheckV | `environment-checkv.yml` |
+| Diamond (CheckV env) | 2.1.13 | bundled with CheckV | `environment-checkv.yml` |
 | HMMER | 3.4 | bundled with CheckV | `environment-checkv.yml` |
-| Python (CheckV env) | 3.12.11 | `run_checkv.sh` | `environment-checkv.yml` |
-| pandas | 2.1.4 | `*.py` data-wrangling scripts | `requirements.txt` |
-| numpy | 1.23.1 | `*.py` data-wrangling scripts | `requirements.txt` |
+| Python (CheckV env) | 3.13 | `run_checkv.sh` | `environment-checkv.yml` |
+| pandas | >=2.1,<3 | `*.py` data-wrangling scripts | `requirements.txt` |
+| numpy | >=1.23,<2 | `*.py` data-wrangling scripts | `requirements.txt` |
 | biopython | 1.81 | `cut_complete_genomes*.py` | `requirements.txt` |
-| Python (pandas/biopython env) | 3.10.13 | `run-cut-complete-genomes.sh` | `requirements.txt` |
+| Python (pandas/biopython env) | 3.12 | `run-cut-complete-genomes.sh` | `requirements.txt` |
 | [Prodigal](https://github.com/hyattpd/Prodigal) | 2.6.3 | `run_prodigal.sh` | standalone binary, not via conda |
 | [vConTACT2](https://bitbucket.org/MAVERICLab/vcontact2) | 0.11.3 | `run-vcontact2.sh` | `environment-vcontact2.yml` |
 | Diamond (vConTACT2 env) | 0.9.24 | `run-vcontact2.sh` | `environment-vcontact2.yml` |
@@ -128,33 +161,5 @@ likely work but haven't been verified against this code.
 | ProkaryoticViralRefSeq211-Merged | — | `run-vcontact2.sh` (`--db`) | vConTACT2 reference database, downloaded separately |
 
 Note: vConTACT2 requires an old Diamond (0.9.x) and Python 3.7, while CheckV
-uses a current Diamond (2.x) and Python 3.12 — keep them in separate conda
+uses a current Diamond (2.x) and Python 3.13 — keep them in separate conda
 environments, as the original scripts do.
-
-```
-conda env create -f environment-checkv.yml
-conda env create -f environment-vcontact2.yml
-pip install -r requirements.txt   # in whatever env runs the *.py scripts
-```
-
-## Notes on portability
-
-These were working/scratch-directory scripts, not a packaged pipeline:
-
-- SGE/Hoffman2-specific scheduler directives and `module load` calls are
-  baked into the `run_*.sh` job scripts.
-- All absolute paths and email/usernames have been replaced with
-  `/path/to/...` placeholders (or, inside each `run_*.sh`/`find_quality_summary.sh`
-  script, variables under an `# === EDIT THESE FOR YOUR ENVIRONMENT ===`
-  block near the top) — fill these in before running. Conda environment
-  names (`CONDAENV`, `OLDENV`, `checkv_env`) are also placeholders/local
-  names; rename to match your own environments (see Requirements above for
-  what each one needs to contain).
-- `country_codes.txt` (the list of cohort codes driving
-  `run-cut-complete-genomes.sh`) is sample/run-specific; regenerate it for a
-  new dataset. `country_codes.example.txt` shows the expected format/cohort
-  codes from the original run.
-- Raw and intermediate data (per-sample CheckV output, pooled per-cohort
-  FASTAs/summaries, vConTACT2 network CSVs) is not included here, only the
-  final pooled complete-genome FASTA and quality summary in `data/` (see
-  [Data](#data) above) and the scripts that produce/consume the rest.

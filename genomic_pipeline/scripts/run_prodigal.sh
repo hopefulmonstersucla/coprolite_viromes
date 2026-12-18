@@ -40,7 +40,15 @@ pDir="/path/to/scratch/prodigal/$sample_code"
 mkdir -p "$pDir"
 
 # -p meta: metagenomic mode (handles mixed/short contigs without training a model)
-"$PRODIGAL_BIN" -i "${sample_code}_genomes_best_cut.fa" -o "${pDir}/gene_coords.gbk" -a "${pDir}/proteins.faa" -p meta
+# Cut complete-genome FASTA from step 5 (use <cohort>_best_genomes.fa for the
+# concat-genomes.sh path instead)
+GENOME_FA="${sample_code}_genomes_complete_cut.fa"
+if [ ! -f "$GENOME_FA" ]; then
+    echo "ERROR: input FASTA not found: $GENOME_FA" >&2
+    exit 1
+fi
+
+"$PRODIGAL_BIN" -i "$GENOME_FA" -o "${pDir}/gene_coords.gbk" -a "${pDir}/proteins.faa" -p meta
 
 # echo job info on joblog:
 echo "Job $JOB_ID ended on:   " "$(hostname -s)"

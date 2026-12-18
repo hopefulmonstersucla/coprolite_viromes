@@ -7,7 +7,7 @@
 # (or to add any other resource) as needed:
 #$ -l h_rt=10:00:00,h_data=4G
 # Add multiple cores/nodes as needed:
-#$ -pe shared 4
+#$ -pe shared 8
 # Email address to notify
 #$ -M $USER@mail
 #$ -m bea
@@ -38,8 +38,14 @@ module load anaconda3
 conda activate checkv_env
 
 export CHECKVDB="$CHECKVDB_DIR"
-checkv end_to_end "$FILE" "$OUTDIR/${SAMPLE}" -t 16 --restart
-rm -rf "$OUTDIR/${SAMPLE}/tmp"
+# --conservative-trimming: stricter host-boundary cutoff (needs CheckV >= 1.1.0)
+checkv end_to_end "$FILE" "$OUTDIR/${SAMPLE}" -t "${NSLOTS:-8}" --conservative-trimming
+
+# tmp/ holds intermediates that let an interrupted run resume; add --restart
+# above when re-running after changing the database or any CheckV setting
+if [ "${CLEAN_TMP:-0}" = "1" ]; then
+    rm -rf "$OUTDIR/${SAMPLE}/tmp"
+fi
 # echo job info on joblog:
 echo "Job $JOB_ID ended on:   " "$(hostname -s)"
 echo "Job $JOB_ID ended on:   " "$(date)"

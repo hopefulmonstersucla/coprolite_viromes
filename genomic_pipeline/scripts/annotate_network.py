@@ -1,26 +1,58 @@
+import argparse
+import re
+import sys
+
 import pandas as pd
 
-# Load network node table
-data_df = pd.read_csv("/path/to/vcontact2_output/genome_by_genome_overview.csv")
-checkv_df = pd.read_csv("/path/to/quality_summary_cleaned.tsv", sep='\t')[['contig_id', 'provirus']]
+PERIODS = {"ind": "Industrial", "pre": "Pre-Industrial", "pal": "Paleo"}
+PERIOD_COLS = ["Order", "Family", "Genus"]
+SUFFIX = re.compile(r"_\d+$")
+
+# Usage: python annotate_network.py --network gbg.csv --checkv summary.tsv --output out.csv
+parser = argparse.ArgumentParser()
+parser.add_argument("--network", required=True, help="vConTACT2 genome_by_genome_overview.csv")
+parser.add_argument("--checkv", required=True, help="CheckV quality summary (TSV)")
+parser.add_argument("--output", required=True, help="annotated node table (CSV)")
+args = parser.parse_args()
+
+net = pd.read_csv(args.network)
+checkv = pd.read_csv(args.checkv, sep="\t")
+
+missing = {"contig_id", "provirus"} - set(checkv.columns)
+if missing:
+    sys.exit(f"CheckV table is missing column(s): {', '.join(sorted(missing))}")
+
+checkv = checkv[["contig_id", "provirus"]].drop_duplicates()
+known = set(checkv["contig_id"])
+
+# Map network names back to CheckV contig_ids. vConTACT2 renames proviruses to
+# <contig_id>_1, but contig ids end in _<number> themselves, so match exactly
+# first and only strip a trailing _<number> as a fallback.
+net["core_id"] = [
+    g if g in known else (SUFFIX.sub("", g) if SUFFIX.sub("", g) in known else g)
+    for g in net["Genome"]
+]
+
 # Annotate time period of each genome (leaving database genomes untouched)
-for i in range(data_df.index.size):
-  if "ind-" in data_df["Genome"][i]:
-    data_df["Order"][i] = "Industrial"
-    data_df["Family"][i] = "Industrial"
-    data_df["Genus"][i] = "Industrial"
-  elif "pre-" in data_df["Genome"][i]:
-    data_df["Order"][i] = "Pre-Industrial"
-    data_df["Family"][i] = "Pre-Industrial"
-    data_df["Genus"][i] = "Pre-Industrial"
-  elif "pal-" in data_df["Genome"][i]:
-    data_df["Order"][i] = "Paleo"
-    data_df["Family"][i] = "Paleo"
-    data_df["Genus"][i] = "Paleo"
+ours = pd.Series(False, index=net.index)
+for prefix, label in PERIODS.items():
+    hit = net["Genome"].str.startswith(f"{prefix}-")
+    net.loc[hit, PERIOD_COLS] = label
+    ours |= hit
 
 # Annotate lifestyle of each of our genomes (based on id marking by checkv)
-merged = data_df.merge(checkv_df, left_on='Genome', right_on='contig_id', how='left').drop(columns='contig_id')
-merged['Lifestyle'] = merged['provirus'].map({'Yes': 'Temperate', 'No': 'Lytic'})
-merged = merged.drop(columns='provirus')
+merged = net.merge(checkv, left_on="core_id", right_on="contig_id", how="left")
+merged["Lifestyle"] = merged["provirus"].map({"Yes": "Temperate", "No": "Lytic"})
+merged = merged.drop(columns=["contig_id", "provirus", "core_id"])
+
+# Refuse to write a table with silently unannotated genomes
+n_ours = int(ours.sum())
+annotated = merged.loc[ours.values, "Lifestyle"].notna().sum()
+print(f"network rows: {len(merged)} ({n_ours} ours, {len(merged) - n_ours} reference)")
+print(merged.loc[ours.values, "Lifestyle"].value_counts(dropna=False).to_string())
+if annotated != n_ours:
+    sys.exit(f"ERROR: {n_ours - annotated} of our genomes did not join to CheckV")
+
 # Export edited network node table
-merged.to_csv('/path/to/vcontact2_output/new_gbg_overview.csv', index=False)
+merged.to_csv(args.output, index=False)
+print(f"wrote {args.output}")
