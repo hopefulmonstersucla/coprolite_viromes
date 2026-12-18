@@ -7,7 +7,7 @@
 # (or to add any other resource) as needed:
 #$ -l h_rt=10:00:00,h_data=4G
 # Add multiple cores/nodes as needed:
-#$ -pe shared 4
+#$ -pe shared 8
 # Email address to notify
 #$ -M $USER@mail
 #$ -m bea
@@ -38,8 +38,26 @@ module load anaconda3
 conda activate checkv_env
 
 export CHECKVDB="$CHECKVDB_DIR"
-checkv end_to_end "$FILE" "$OUTDIR/${SAMPLE}" -t 16 --restart
-rm -rf "$OUTDIR/${SAMPLE}/tmp"
+# --conservative-trimming applies the stricter host-boundary cutoff when
+# trimming host regions off proviruses (delta 1.4, vs 1.285 by default).
+# It requires CheckV >= 1.1.0; on 1.0.x the flag does not exist and the run
+# will fail with an unrecognised-argument error.
+#
+# Thread count follows the core request above ($NSLOTS under SGE) rather than
+# being hardcoded, so the two cannot drift apart.
+checkv end_to_end "$FILE" "$OUTDIR/${SAMPLE}" -t "${NSLOTS:-8}" --conservative-trimming
+
+# Intermediates under <out>/tmp let an interrupted run resume where it left
+# off; deleting them unconditionally (as this script used to) forces every
+# retry to start from scratch. Set CLEAN_TMP=1 if scratch quota is tight.
+#
+# Because intermediates are now kept, add --restart to the command above when
+# re-running a sample after changing the database or any CheckV setting --
+# otherwise stale intermediates are reused and the output silently mixes the
+# old and new configurations.
+if [ "${CLEAN_TMP:-0}" = "1" ]; then
+    rm -rf "$OUTDIR/${SAMPLE}/tmp"
+fi
 # echo job info on joblog:
 echo "Job $JOB_ID ended on:   " "$(hostname -s)"
 echo "Job $JOB_ID ended on:   " "$(date)"

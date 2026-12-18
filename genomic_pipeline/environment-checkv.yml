@@ -1,10 +1,22 @@
+# CheckV environment for run_checkv.sh.
+#
+# CheckV must be >= 1.1.0 for the --conservative-trimming flag used in
+# run_checkv.sh; 1.0.x does not have it and will abort on an unrecognised
+# argument. 1.1.x bundles pyrodigal-gv for gene calling, so no separate
+# prodigal-gv package is needed here (gene calling for vConTACT2 is a
+# separate step -- see run_prodigal.sh, which uses standalone Prodigal 2.6.3).
+#
+# The Diamond pin is load-bearing, not incidental. Diamond drives CheckV's
+# AAI-based completeness estimate, and 2.0.4 vs 2.1.13 is enough to shift
+# terminal-repeat confidence from medium to high on a minority of genomes,
+# which in turn changes which contigs qualify as "Complete". Holding Diamond
+# fixed is what makes completeness calls comparable between runs.
 name: checkv_env
 channels:
-  - bioconda
   - conda-forge
+  - bioconda
 dependencies:
-  - python=3.12.11
-  - checkv=1.0.1
+  - python=3.13
+  - checkv=1.1.1
   - diamond=2.1.13
   - hmmer=3.4
-  - prodigal-gv=2.11.0

@@ -16,3 +16,10 @@ logs/
 !data/
 !data/*.tsv
 !data/*.fa.gz
+!data/*.csv
+!data/*.csv.gz
+
+
+# python bytecode
+__pycache__/
+*.pyc

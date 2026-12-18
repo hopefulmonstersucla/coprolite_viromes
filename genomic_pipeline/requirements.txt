@@ -1,3 +1,10 @@
-pandas==2.1.4
-numpy==1.23.1
+# Python environment for the *.py data-wrangling scripts (add_metadata.py,
+# annotate_network.py, count_lifestyle.py, cut_complete_genomes.py).
+#
+# These are the versions the current scripts were run against (Python 3.12).
+# annotate_network.py and count_lifestyle.py were rewritten to avoid chained
+# assignment, so unlike earlier revisions they are not expected to break on
+# pandas 3.x -- but that has not been verified, hence the upper bound.
+pandas>=2.1,<3
+numpy>=1.23,<2
 biopython==1.81
