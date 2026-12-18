@@ -190,6 +190,13 @@ has changed since the original cluster run (see
 [Provenance of the current data](#provenance-of-the-current-data)); the
 vConTACT2 environment is unchanged from that run.
 
+`environment-vcontact2.yml` is a resolved `conda env export` taken from the
+cluster environment that produced the network, so it is a record of exactly
+what ran rather than a minimal spec. Two consequences: it pins Linux-only
+packages (`libgcc-ng`, `ld_impl_linux-64` and similar) and so will not solve
+on macOS, and it carries the environment's incidental packages (BLAST, Perl,
+Entrez Direct) alongside what vConTACT2 actually needs.
+
 | Tool / package | Version | Used by | Install |
 | --- | --- | --- | --- |
 | [CheckV](https://bitbucket.org/berkeleylab/CheckV) | 1.1.1 | `run_checkv.sh` | `environment-checkv.yml` (conda env `checkv_env`) |
