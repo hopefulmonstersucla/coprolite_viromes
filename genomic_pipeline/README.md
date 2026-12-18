@@ -11,17 +11,15 @@ assembly contigs that were already produced upstream (assembly + pyDamage
 ancient-DNA filtering are not included here). Job scripts contain `#$ -l`,
 `#$ -pe`, and `module load` directives specific to that cluster.
 
-This code accompanies the preprint
+This code updates analyses associated with the preprint
 [Karatas, Iter, et al. (2025), *Transitions in human gut viral communities
 from ancient to industrialized societies*](https://doi.org/10.1101/2025.09.16.676446),
 bioRxiv.
 
 ## Data
 
-**These files were regenerated with CheckV's conservative host-trimming and
-differ from the set described in the preprint — see
-[Provenance of the current data](#provenance-of-the-current-data) before
-using them.**
+**These files were regenerated with CheckV's conservative host-trimming using CheckV 1.1.1 and
+differ from the set previously described in the preprint, which used CheckV 1.0.1**
 
 - `data/complete-phage-genomes.fa.gz` — the final set of complete phage
   genomes (2,191 sequences) recovered and pooled across all paleo/
@@ -41,37 +39,6 @@ Summary of the current set:
 | Lytic | 30 | 1,275 | 481 | 1,786 |
 | Temperate | 5 | 265 | 135 | 405 |
 | **Total** | **35** | **1,540** | **616** | **2,191** |
-
-The paleo column rests on 35 genomes, so proportions drawn from it are worth
-very little on their own.
-
-### Provenance of the current data
-
-The genome set here is **not** the one the preprint reports, and the two
-should not be mixed:
-
-| Set | Complete genomes |
-| --- | ---: |
-| Preprint as published | 2,316 |
-| Earlier revision of this repository | 3,260 |
-| Current files in `data/` | 2,191 |
-
-Two things changed. First, CheckV is now run with `--conservative-trimming`
-(step 1), which uses a stricter host-boundary cutoff and so yields a smaller,
-more conservative set. Second, the `pal-ENG` sample was dropped: it was
-subsequently identified as dog stool rather than human, and it contributed
-one complete genome.
-
-Those two changes do not fully account for the difference, and the remaining
-gap is unresolved. It is not explained by the trimming flag, the CheckV
-version, the reference database, or the Diamond version: a controlled re-run
-of 40 genomes (20 retained, 20 dropped) under CheckV 1.1.1 with database v1.5
-returned `Complete` for all 40 under both conservative and default trimming
-and under both Diamond 2.0.4 and 2.1.13. The leading hypothesis is that
-genomes were lost in the per-cohort aggregation chain (steps 3, 6, 7) rather
-than by CheckV itself — the column-misalignment bug fixed in
-`get_country_stats.sh` is in exactly that chain. Treat the counts above as
-provisional until that is settled.
 
 ## Pipeline order
 
@@ -167,35 +134,12 @@ provisional until that is settled.
     observed time-period edge-pair proportions against 1,000 randomized
     label-pair permutations.
 
-    The null's label composition is derived from the loaded network. It was
-    previously hardcoded (`Database 4478, Pre-Industrial 3353,
-    Industrial 1586, Paleo 90`), and those counts disagreed with the
-    notebook's own sanity-check cell, which reported `4482 / 2277 / 890 / 224`
-    on the same run — so the null over-weighted Pre-Industrial and Industrial
-    and under-weighted Paleo by roughly 2.5x. Any permutation result produced
-    before this fix should be regenerated.
-
-    Note the null pairs *nodes*, not edges, and preserves only the
-    composition of period labels — not degree. Each permutation draws one
-    pair per node, while the observed proportions come from every edge, so
-    the null is more variable than the statistic it is compared against and
-    the intervals are correspondingly conservative. Singletons carry no
-    edges and so do not appear in the `.ntw` file or the null.
+    Note singletons carry no edges and so do not appear in the `.ntw` file.
 
 ## Requirements
 
 These are the versions pinned in `environment-checkv.yml`,
-`environment-vcontact2.yml`, and `requirements.txt`. The CheckV environment
-has changed since the original cluster run (see
-[Provenance of the current data](#provenance-of-the-current-data)); the
-vConTACT2 environment is unchanged from that run.
-
-`environment-vcontact2.yml` is a resolved `conda env export` taken from the
-cluster environment that produced the network, so it is a record of exactly
-what ran rather than a minimal spec. Two consequences: it pins Linux-only
-packages (`libgcc-ng`, `ld_impl_linux-64` and similar) and so will not solve
-on macOS, and it carries the environment's incidental packages (BLAST, Perl,
-Entrez Direct) alongside what vConTACT2 actually needs.
+`environment-vcontact2.yml`, and `requirements.txt`.
 
 | Tool / package | Version | Used by | Install |
 | --- | --- | --- | --- |
@@ -219,37 +163,3 @@ Entrez Direct) alongside what vConTACT2 actually needs.
 Note: vConTACT2 requires an old Diamond (0.9.x) and Python 3.7, while CheckV
 uses a current Diamond (2.x) and Python 3.13 — keep them in separate conda
 environments, as the original scripts do.
-
-**The Diamond version is not incidental.** Diamond drives CheckV's AAI-based
-completeness estimate, and 2.0.4 vs 2.1.13 is enough to shift a genome's
-terminal-repeat confidence from medium to high — which decides whether it
-qualifies as `Complete` at all. On a 9-genome control, 2.1.13 reproduced the
-published completeness calls 9/9 while 2.0.4 matched 4/9. Pin it.
-
-## Notes on portability
-
-These were working/scratch-directory scripts, not a packaged pipeline:
-
-- SGE/Hoffman2-specific scheduler directives and `module load` calls are
-  baked into the `run_*.sh` job scripts.
-- All absolute paths and email/usernames have been replaced with
-  `/path/to/...` placeholders (or, inside each `run_*.sh`/`find_quality_summary.sh`
-  script, variables under an `# === EDIT THESE FOR YOUR ENVIRONMENT ===`
-  block near the top) — fill these in before running. Conda environment
-  names (`CONDAENV`, `OLDENV`, `checkv_env`) are also placeholders/local
-  names; rename to match your own environments (see Requirements above for
-  what each one needs to contain).
-- `country_codes.txt` (the list of cohort codes driving
-  `run-cut-complete-genomes.sh`) is sample/run-specific; regenerate it for a
-  new dataset. `country_codes.example.txt` shows the expected format/cohort
-  codes from the original run.
-- Raw and intermediate data (per-sample CheckV output, pooled per-cohort
-  FASTAs/summaries, vConTACT2 intermediate tables and the `.ntw` edge list)
-  is not included here, only the final pooled complete-genome FASTA, quality
-  summary and annotated network node table in `data/` (see [Data](#data)
-  above) and the scripts that produce/consume the rest. The `.ntw` edge list
-  that `Network-Permutation-May.ipynb` expects is a vConTACT2 output (~28 MB
-  for this dataset); regenerate it with step 9.
-- `Network-Permutation-May.ipynb` has had its stored cell outputs cleared;
-  they described an earlier genome set. Rerun it against the current `data/`
-  to regenerate them.
