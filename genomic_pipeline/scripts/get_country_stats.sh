@@ -19,9 +19,6 @@ for dir in */; do
     fi
 
     # Process all rows except the header
-    # -F'\t' is required: without it awk splits on any whitespace, so
-    # values containing spaces ("DTR (high-confidence)") are torn into
-    # separate fields and empty fields collapse, shifting every column to
-    # the right of the first such value.
+    # -F'\t' is required, or values containing spaces split into extra fields
     tail -n +2 "${dir}/quality_summary.tsv" | awk -F'\t' -v d="$dirname" 'BEGIN{OFS="\t"} { $1=d"_"$1; print }' >> "$outfile"
 done

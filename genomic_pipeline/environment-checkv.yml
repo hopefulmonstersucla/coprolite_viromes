@@ -1,5 +1,4 @@
-# CheckV environment for run_checkv.sh.
-#
+# CheckV environment for run_checkv.sh (1.1.0+ needed for --conservative-trimming)
 name: checkv_env
 channels:
   - conda-forge

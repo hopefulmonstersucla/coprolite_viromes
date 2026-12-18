@@ -40,9 +40,8 @@ pDir="/path/to/scratch/prodigal/$sample_code"
 mkdir -p "$pDir"
 
 # -p meta: metagenomic mode (handles mixed/short contigs without training a model)
-# Input is the cut complete-genome FASTA produced by cut_complete_genomes.py
-# (step 5). Point GENOME_FA at <cohort>_best_genomes.fa instead if you took
-# the concat-genomes.sh path.
+# Cut complete-genome FASTA from step 5 (use <cohort>_best_genomes.fa for the
+# concat-genomes.sh path instead)
 GENOME_FA="${sample_code}_genomes_complete_cut.fa"
 if [ ! -f "$GENOME_FA" ]; then
     echo "ERROR: input FASTA not found: $GENOME_FA" >&2
